@@ -256,28 +256,28 @@ export default function NewTicketForm({ defaultTicketNumber, engineerId, documen
     }
   }
 
-  function getEmailText(ticketNum: string, engineerName: string) {
+  function getEmailText(ticketNum: string) {
     return `Hello,
 
-Thank you for contacting LLD Support.
+Thank you for contacting LLD Support. We have received your request and registered it under ticket ${ticketNum}.
 
-We have received your issue report and will begin processing it as soon as possible.
+Response time: we aim to respond within 3 business days.
 
-Ticket Number: ${ticketNum} (Please include this in any future correspondence regarding this issue)
-Response Time: Our team aims to respond within 3 business days.
-Next Steps: Please do not send additional emails unless you have new relevant information. We will contact you if further details are required.
+Replies: please keep [${ticketNum}] in the subject of all replies about this request, so it stays linked to your ticket.
 
-If there are critical updates or you need to escalate the issue, reply with "[URGENT]" in the subject line, and our team will prioritize your request accordingly.
+New information only: please avoid sending extra mails unless you have new details. We will contact you if we need more.
+
+Urgent cases: if the issue blocks your work on site or a delivery deadline, reply with [URGENT] in the subject and we will prioritise it.
+
+After solving: you will have 3 business days to tell us if the issue persists. After that, the ticket is closed and a new request will get a new ticket.
 
 Best regards,
-${engineerName}
-
 LLD Support Team`
   }
 
   async function handleCopy() {
     if (!savedTicket) return
-    const text = getEmailText(savedTicket.number, savedTicket.engineerName)
+    const text = getEmailText(savedTicket.number)
     try {
       // Works on HTTPS / localhost
       await navigator.clipboard.writeText(text)
@@ -534,7 +534,7 @@ LLD Support Team`
               whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: '280px', overflowY: 'auto',
               fontFamily: 'inherit', margin: '0 0 16px',
             }}>
-              {getEmailText(savedTicket.number, savedTicket.engineerName)}
+              {getEmailText(savedTicket.number)}
             </pre>
 
             <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
