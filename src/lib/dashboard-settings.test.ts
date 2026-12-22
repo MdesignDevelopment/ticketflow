@@ -6,8 +6,21 @@ describe('dashboard settings registry', () => {
     expect(DEFAULT_SETTINGS).toEqual({
       agingEdgeLow: 1, agingEdgeHigh: 3, reminderAfterDays: 3, reopenWindowDays: 3, l2ReturnedUnansweredDays: 1,
       firstReplyPromiseDays: 3, l2AgeEdgeShort: 5, l2AgeEdgeLong: 20, trendWeeks: 12,
+      escMinL1Hours: 2, escTopicL1Percent: 60, escOverdueHours: 4, escLateDays: 10, escSampleRatePercent: 20,
+      escContestDays: 5, escEnforceRouting: 0, escDayStartHour: 9, escDayEndHour: 17,
     })
     for (const d of SETTING_DEFS) expect(d.defaultValue >= d.min && d.defaultValue <= d.max).toBe(true)
+  })
+  it('has the escalation review defaults', () => {
+    expect(DEFAULT_SETTINGS.escSampleRatePercent).toBe(20)
+  })
+})
+
+describe('escalation review working day', () => {
+  it('rejects a start hour at or after the end hour', () => {
+    const r = validateSettings({ escDayStartHour: 18 }, DEFAULT_SETTINGS)
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.errors.escDayStartHour).toBeTruthy()
   })
 })
 

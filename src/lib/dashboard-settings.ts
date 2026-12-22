@@ -1,9 +1,9 @@
 // Single registry of dashboard thresholds. Pure (no prisma): safe to import from client components.
 // Server-side loaders live in dashboard-settings.server.ts.
 
-export type SettingUnit = 'business days' | 'weeks'
+export type SettingUnit = 'business days' | 'weeks' | 'business hours' | 'percent' | 'hour of day' | 'off / on'
 
-export const SETTING_GROUPS = ['Daily operations', 'Service promise', 'L2 escalations', 'Reports'] as const
+export const SETTING_GROUPS = ['Daily operations', 'Service promise', 'L2 escalations', 'Escalation review', 'Reports'] as const
 export type SettingGroup = (typeof SETTING_GROUPS)[number]
 
 export interface SettingDef {
@@ -26,6 +26,15 @@ export const SETTING_DEFS = [
   { key: 'firstReplyPromiseDays', label: 'First-reply promise', description: 'Partners hear from us within this many business days.', unit: 'business days', group: 'Service promise', defaultValue: 3, min: 1, max: 30 },
   { key: 'l2AgeEdgeShort', label: 'L2 age: under a week', description: "Open escalations younger than this are 'under 1 week'.", unit: 'business days', group: 'L2 escalations', defaultValue: 5, min: 1, max: 60 },
   { key: 'l2AgeEdgeLong', label: 'L2 age: over a month', description: "Open escalations older than this are 'over a month'.", unit: 'business days', group: 'L2 escalations', defaultValue: 20, min: 2, max: 250 },
+  { key: 'escMinL1Hours', label: 'Minimum L1 work before a request', description: 'A request made after less L1 work than this counts as thin evidence.', unit: 'business hours', group: 'Escalation review', defaultValue: 2, min: 0, max: 40 },
+  { key: 'escTopicL1Percent', label: 'Topic solved at L1', description: 'A topic that L1 solves at least this often should not need L2.', unit: 'percent', group: 'Escalation review', defaultValue: 60, min: 1, max: 100 },
+  { key: 'escOverdueHours', label: 'Review overdue after', description: 'A request still undecided after this long is flagged as overdue.', unit: 'business hours', group: 'Escalation review', defaultValue: 4, min: 1, max: 40 },
+  { key: 'escLateDays', label: 'Ticket is late after', description: 'A ticket open longer than this is treated as late when a request is made.', unit: 'business days', group: 'Escalation review', defaultValue: 10, min: 1, max: 60 },
+  { key: 'escSampleRatePercent', label: 'Sample rate', description: 'Share of fast-lane requests that is still sent to a reviewer.', unit: 'percent', group: 'Escalation review', defaultValue: 20, min: 0, max: 100 },
+  { key: 'escContestDays', label: 'Contest window', description: 'How long an engineer can contest a verdict.', unit: 'business days', group: 'Escalation review', defaultValue: 5, min: 1, max: 30 },
+  { key: 'escEnforceRouting', label: 'Enforce routing', description: 'When on, the routing decision is applied. When off, it is only recorded.', unit: 'off / on', group: 'Escalation review', defaultValue: 0, min: 0, max: 1 },
+  { key: 'escDayStartHour', label: 'Working day starts', description: 'Start of the working day (Brussels time) for business-hour counts.', unit: 'hour of day', group: 'Escalation review', defaultValue: 9, min: 0, max: 23 },
+  { key: 'escDayEndHour', label: 'Working day ends', description: 'End of the working day (Brussels time) for business-hour counts.', unit: 'hour of day', group: 'Escalation review', defaultValue: 17, min: 1, max: 24 },
   { key: 'trendWeeks', label: 'Weeks in trend charts', description: 'How many weeks the weekly charts show.', unit: 'weeks', group: 'Reports', defaultValue: 12, min: 4, max: 52 },
 ] as const satisfies readonly SettingDef[]
 
@@ -85,6 +94,7 @@ export function validateSettings(
   }
   rule('agingEdgeLow', 'agingEdgeHigh', 'Aging: first edge', 'Aging: old ticket')
   rule('l2AgeEdgeShort', 'l2AgeEdgeLong', 'L2 age: under a week', 'L2 age: over a month')
+  rule('escDayStartHour', 'escDayEndHour', 'Working day starts', 'Working day ends')
 
   if (Object.keys(errors).length) return { ok: false, errors }
   return { ok: true, values: clean }

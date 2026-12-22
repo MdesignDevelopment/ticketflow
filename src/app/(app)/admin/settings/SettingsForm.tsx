@@ -24,7 +24,7 @@ export interface SettingRowData {
 }
 
 type Values = Record<SettingKey, number>
-type PreviewKind = 'ageing' | 'reminder' | 'reopen' | 'returned' | 'promise' | 'l2' | 'weeks'
+type PreviewKind = 'ageing' | 'reminder' | 'reopen' | 'returned' | 'promise' | 'l2' | 'weeks' | 'none'
 interface Item { title: string; sub: string; fields: { key: SettingKey; label: string }[]; preview: PreviewKind }
 
 const SECTIONS: { title: string; sub: string; items: Item[] }[] = [
@@ -53,6 +53,16 @@ const SECTIONS: { title: string; sub: string; items: Item[] }[] = [
     ],
   },
   {
+    title: 'Escalation review',
+    sub: 'How requests for L2 are scored, routed and reviewed.',
+    items: [
+      { title: 'Evidence thresholds', sub: 'What counts as thin evidence on a request.', fields: [{ key: 'escMinL1Hours', label: 'Minimum L1 work' }, { key: 'escTopicL1Percent', label: 'Topic solved at L1' }, { key: 'escLateDays', label: 'Ticket late after' }], preview: 'none' },
+      { title: 'Review and routing', sub: 'How fast requests are reviewed, how many fast-lane requests are sampled, and whether routing is applied.', fields: [{ key: 'escOverdueHours', label: 'Overdue after' }, { key: 'escSampleRatePercent', label: 'Sample rate' }, { key: 'escEnforceRouting', label: 'Enforce routing' }], preview: 'none' },
+      { title: 'Contesting a verdict', sub: 'How long an engineer can contest a verdict.', fields: [{ key: 'escContestDays', label: 'Contest window' }], preview: 'none' },
+      { title: 'Working day', sub: 'Business hours are counted between these hours, Brussels time, on Belgian business days.', fields: [{ key: 'escDayStartHour', label: 'Starts at' }, { key: 'escDayEndHour', label: 'Ends at' }], preview: 'none' },
+    ],
+  },
+  {
     title: 'Reports',
     sub: 'Defaults for charts on the dashboards and in reports.',
     items: [
@@ -63,7 +73,7 @@ const SECTIONS: { title: string; sub: string; items: Item[] }[] = [
 
 const DEF = new Map(SETTING_DEFS.map(d => [d.key as SettingKey, d]))
 /** Pairs that must stay apart: [lower, higher]. */
-const PAIRS: [SettingKey, SettingKey][] = [['agingEdgeLow', 'agingEdgeHigh'], ['l2AgeEdgeShort', 'l2AgeEdgeLong']]
+const PAIRS: [SettingKey, SettingKey][] = [['agingEdgeLow', 'agingEdgeHigh'], ['l2AgeEdgeShort', 'l2AgeEdgeLong'], ['escDayStartHour', 'escDayEndHour']]
 
 /** The stepper bounds for `key`, narrowed so a pair can't cross. */
 export function bounds(key: SettingKey, v: Values): { min: number; max: number } {
@@ -341,7 +351,7 @@ export default function SettingsForm({ initialRows, preview }: { initialRows: Se
                   )
                 })}
               </div>
-              <PreviewPanel><Preview kind={item.preview} v={draft} data={preview} /></PreviewPanel>
+              {item.preview !== 'none' && <PreviewPanel><Preview kind={item.preview} v={draft} data={preview} /></PreviewPanel>}
             </div>
           ))}
         </section>
