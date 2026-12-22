@@ -8,12 +8,12 @@ import {
   Checkbox,
   Combobox,
   DatePicker,
-  MultiSelect,
   Select,
   Spinner,
   TextField,
   Textarea,
 } from '@mdesign-solutions/ui'
+import { MultiSelect } from '@/components/ui/MultiSelect'
 import { TICKET_STATUS_OPTIONS, URGENCY_OPTIONS } from '@/components/ui/TicketPills'
 import { ON_HOLD_REASON, ON_HOLD_REASON_OPTIONS, isOnHoldReason } from '@/lib/on-hold-reasons'
 import type { TicketFormOptions } from '@/lib/ticket-form'

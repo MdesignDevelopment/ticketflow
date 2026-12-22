@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  Alert, Button, Checkbox, DatePicker, Dialog, MultiSelect, RadioGroup, Select, Skeleton, useToast,
+  Alert, Button, Checkbox, DatePicker, Dialog, RadioGroup, Select, Skeleton, useToast,
 } from '@mdesign-solutions/ui'
+import { MultiSelect } from '@/components/ui/MultiSelect'
 import {
   EMPTY_TODAY_FILTERS, EMPTY_TRENDS_FILTERS, NO_TOPIC, TODAY_SECTIONS,
   countTodayFilters, countTrendsFilters, todayFiltersToQuery, trendsFiltersToQuery,

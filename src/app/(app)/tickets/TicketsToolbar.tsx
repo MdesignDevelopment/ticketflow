@@ -2,7 +2,8 @@
 
 import { Fragment, useEffect, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { Badge, Button, DatePicker, IconButton, MultiSelect, Popover, SearchField, Select, Spinner, Tag, TagGroup } from '@mdesign-solutions/ui'
+import { Badge, Button, DatePicker, IconButton, Popover, SearchField, Select, Spinner, Tag, TagGroup } from '@mdesign-solutions/ui'
+import { MultiSelect } from '@/components/ui/MultiSelect'
 
 export interface FilterField {
   key: 'status' | 'partner' | 'subcontractor' | 'popZone' | 'urgency' | 'canUserSolve' | 'engineerFilter' | 'startDate'

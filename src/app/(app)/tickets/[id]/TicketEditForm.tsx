@@ -10,12 +10,12 @@ import {
   Combobox,
   DatePicker,
   Dialog,
-  MultiSelect,
   Select,
   TextField,
   Textarea,
   useToast,
 } from '@mdesign-solutions/ui'
+import { MultiSelect } from '@/components/ui/MultiSelect'
 import { CHOOSABLE_STATUS_OPTIONS, URGENCY_OPTIONS } from '@/components/ui/TicketPills'
 import { ESCALATION_REASON_OPTIONS } from '@/lib/escalation-reasons'
 import { formatWeekdayDayMonth } from '@/lib/business-days'
