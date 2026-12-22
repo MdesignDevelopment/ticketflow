@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  adminVerdictError,
   assigneeError,
   contestError,
   contestRecipients,
@@ -110,23 +111,45 @@ describe('contestError', () => {
 
 describe('settleError', () => {
   const open = { requestedById: 'eng', decidedById: 'rev', contestedAt: new Date(), contestResolvedAt: null }
+  const ticket = { engineerId: 'owner', coEngineerIds: ['co'] }
   it('lets another admin settle an open contest', () => {
-    expect(settleError(open, { id: 'adm', role: 'ADMIN' })).toBeNull()
+    expect(settleError(open, { id: 'adm', role: 'ADMIN' }, ticket)).toBeNull()
   })
   it('403 for non-admins, the decider and the requester', () => {
-    expect(settleError(open, { id: 'x', role: 'ENGINEER' })).toEqual({ status: 403, error: expect.any(String) })
-    expect(settleError(open, { id: 'rev', role: 'ADMIN' })).toMatchObject({ status: 403 })
-    expect(settleError(open, { id: 'eng', role: 'ADMIN' })).toMatchObject({ status: 403 })
+    expect(settleError(open, { id: 'x', role: 'ENGINEER' }, ticket)).toEqual({ status: 403, error: expect.any(String) })
+    expect(settleError(open, { id: 'rev', role: 'ADMIN' }, ticket)).toMatchObject({ status: 403 })
+    expect(settleError(open, { id: 'eng', role: 'ADMIN' }, ticket)).toMatchObject({ status: 403 })
+  })
+  it('403 for an admin who owns or works on the ticket', () => {
+    expect(settleError(open, { id: 'owner', role: 'ADMIN' }, ticket)).toMatchObject({ status: 403 })
+    expect(settleError(open, { id: 'co', role: 'ADMIN' }, ticket)).toMatchObject({ status: 403 })
   })
   it('409 without an open contest', () => {
-    expect(settleError({ ...open, contestedAt: null }, { id: 'adm', role: 'ADMIN' })).toMatchObject({ status: 409 })
-    expect(settleError({ ...open, contestResolvedAt: new Date() }, { id: 'adm', role: 'ADMIN' })).toMatchObject({ status: 409 })
+    expect(settleError({ ...open, contestedAt: null }, { id: 'adm', role: 'ADMIN' }, ticket)).toMatchObject({ status: 409 })
+    expect(settleError({ ...open, contestResolvedAt: new Date() }, { id: 'adm', role: 'ADMIN' }, ticket)).toMatchObject({ status: 409 })
+  })
+})
+
+describe('adminVerdictError', () => {
+  const ticket = { engineerId: 'owner', coEngineerIds: ['co'] }
+  it('lets an admin off the ticket give the verdict', () => {
+    expect(adminVerdictError({ id: 'adm', role: 'ADMIN' }, 'eng', ticket)).toBeNull()
+  })
+  it('refuses non-admins, the requester, the owner and co-engineers', () => {
+    expect(adminVerdictError({ id: 'x', role: 'ENGINEER' }, 'eng', ticket)).not.toBeNull()
+    expect(adminVerdictError({ id: 'eng', role: 'ADMIN' }, 'eng', ticket)).not.toBeNull()
+    expect(adminVerdictError({ id: 'owner', role: 'ADMIN' }, 'eng', ticket)).not.toBeNull()
+    expect(adminVerdictError({ id: 'co', role: 'ADMIN' }, 'eng', ticket)).not.toBeNull()
   })
 })
 
 describe('contestRecipients', () => {
+  const ticket = { engineerId: 'owner', coEngineerIds: ['co'] }
   it('admins minus the decider and the requester, distinct', () => {
-    expect(contestRecipients(['a', 'rev', 'eng', 'a', 'b'], 'rev', 'eng')).toEqual(['a', 'b'])
-    expect(contestRecipients(['a'], null, 'eng')).toEqual(['a'])
+    expect(contestRecipients(['a', 'rev', 'eng', 'a', 'b'], 'rev', 'eng', ticket)).toEqual(['a', 'b'])
+    expect(contestRecipients(['a'], null, 'eng', ticket)).toEqual(['a'])
+  })
+  it('leaves out admins who own or work on the ticket', () => {
+    expect(contestRecipients(['a', 'owner', 'co'], 'rev', 'eng', ticket)).toEqual(['a'])
   })
 })

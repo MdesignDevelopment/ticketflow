@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { auth } from '@/lib/auth'
-import { parseVerdictBody, verdictError } from '@/lib/escalation/decision'
+import { adminVerdictError, parseVerdictBody, verdictError } from '@/lib/escalation/decision'
 import { EscalationConflict } from '@/lib/escalation/actions.server'
 
 type Params = { params: Promise<{ id: string }> }
@@ -22,11 +22,16 @@ export async function POST(req: NextRequest, { params }: Params) {
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
 
   const { id } = await params
-  const exists = await prisma.escalationRequest.findUnique({ where: { id }, select: { requestedById: true } })
+  const exists = await prisma.escalationRequest.findUnique({
+    where: { id },
+    select: { requestedById: true, ticket: { select: { engineerId: true, coEngineers: { select: { id: true } } } } },
+  })
   if (!exists) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  if (exists.requestedById === actorId) {
-    return NextResponse.json({ error: 'You cannot give the verdict on your own request.' }, { status: 403 })
-  }
+  const refused = adminVerdictError(user, exists.requestedById, {
+    engineerId: exists.ticket.engineerId,
+    coEngineerIds: exists.ticket.coEngineers.map(c => c.id),
+  })
+  if (refused) return NextResponse.json({ error: refused }, { status: 403 })
 
   try {
     // Serializable: the "no reviewer verdict yet" check reads other rows, so two admins at once must not both pass.

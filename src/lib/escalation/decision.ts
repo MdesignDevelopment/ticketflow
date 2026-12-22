@@ -92,19 +92,42 @@ export function contestError(
   return null
 }
 
-/** Another admin (not the decider, not the requester) settles an open contest. */
+type TicketPeople = { engineerId: string; coEngineerIds: string[] }
+
+const worksOn = (userId: string, t: TicketPeople) => userId === t.engineerId || t.coEngineerIds.includes(userId)
+
+/** An admin verdict comes from an admin who did not make the request and is not the owner or a co-engineer. */
+export function adminVerdictError(
+  user: { id?: string | null; role?: string | null },
+  requestedById: string,
+  ticket: TicketPeople,
+): string | null {
+  if (user.role !== 'ADMIN' || !user.id) return 'Only an admin can give this verdict.'
+  if (user.id === requestedById) return 'You cannot give the verdict on your own request.'
+  if (worksOn(user.id, ticket)) return 'You work on this ticket, so another admin must give the verdict.'
+  return null
+}
+
+/** Another admin (not the decider, the requester, the owner or a co-engineer) settles an open contest. */
 export function settleError(
   r: { requestedById: string; decidedById: string | null; contestedAt: Date | null; contestResolvedAt: Date | null },
   user: { id?: string | null; role?: string | null },
+  ticket: TicketPeople,
 ): { status: 403 | 409; error: string } | null {
   if (user.role !== 'ADMIN' || !user.id) return { status: 403, error: 'Only an admin can settle a contest.' }
   if (user.id === r.decidedById) return { status: 403, error: 'Another admin must settle a contest on your decision.' }
   if (user.id === r.requestedById) return { status: 403, error: 'You cannot settle a contest on your own request.' }
+  if (worksOn(user.id, ticket)) return { status: 403, error: 'You work on this ticket, so another admin must settle it.' }
   if (!r.contestedAt || r.contestResolvedAt) return { status: 409, error: 'There is no open contest.' }
   return null
 }
 
-/** Who hears about a contest: admins other than the decider and the requester. */
-export function contestRecipients(adminIds: string[], decidedById: string | null, requesterId: string): string[] {
-  return [...new Set(adminIds)].filter(id => id !== decidedById && id !== requesterId)
+/** Who hears about a contest: admins who could settle it (not the decider, the requester, the owner or a co-engineer). */
+export function contestRecipients(
+  adminIds: string[],
+  decidedById: string | null,
+  requesterId: string,
+  ticket: TicketPeople,
+): string[] {
+  return [...new Set(adminIds)].filter(id => id !== decidedById && id !== requesterId && !worksOn(id, ticket))
 }

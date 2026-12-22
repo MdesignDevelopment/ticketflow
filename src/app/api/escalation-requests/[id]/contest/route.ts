@@ -18,6 +18,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     where: { id },
     select: {
       ticketId: true, requestedById: true, decidedById: true, state: true, decidedAt: true, contestedAt: true,
+      ticket: { select: { engineerId: true, coEngineers: { select: { id: true } } } },
       _count: { select: { verdicts: { where: { source: 'REVIEWER' } } } },
     },
   })
@@ -44,7 +45,10 @@ export async function POST(req: NextRequest, { params }: Params) {
   const admins = await prisma.user.findMany({ where: { role: 'ADMIN', active: true }, select: { id: true } })
   await notifyEscalation(
     'ESCALATION_DECIDED', request.ticketId, user.id,
-    contestRecipients(admins.map(a => a.id), request.decidedById, request.requestedById),
+    contestRecipients(admins.map(a => a.id), request.decidedById, request.requestedById, {
+      engineerId: request.ticket.engineerId,
+      coEngineerIds: request.ticket.coEngineers.map(c => c.id),
+    }),
   ).catch(err => console.error('Escalation notifications failed', err))
   return NextResponse.json({ id, contestedAt: now.toISOString() })
 }
@@ -58,10 +62,16 @@ export async function PUT(req: NextRequest, { params }: Params) {
   const { id } = await params
   const request = await prisma.escalationRequest.findUnique({
     where: { id },
-    select: { requestedById: true, decidedById: true, contestedAt: true, contestResolvedAt: true },
+    select: {
+      requestedById: true, decidedById: true, contestedAt: true, contestResolvedAt: true,
+      ticket: { select: { engineerId: true, coEngineers: { select: { id: true } } } },
+    },
   })
   if (!request) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  const refused = settleError(request, user)
+  const refused = settleError(request, user, {
+    engineerId: request.ticket.engineerId,
+    coEngineerIds: request.ticket.coEngineers.map(c => c.id),
+  })
   if (refused) return NextResponse.json({ error: refused.error }, { status: refused.status })
   const actorId = user.id!
 
