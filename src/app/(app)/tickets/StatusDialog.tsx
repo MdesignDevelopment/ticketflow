@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Alert, Button, DatePicker, Dialog, Select, Textarea, useToast } from '@mdesign-solutions/ui'
-import { TICKET_STATUS_OPTIONS, TicketStatusPill } from '@/components/ui/TicketPills'
+import { CHOOSABLE_STATUS_OPTIONS, TicketStatusPill } from '@/components/ui/TicketPills'
 import { ESCALATION_REASON_OPTIONS, isEscalationReason } from '@/lib/escalation-reasons'
 import { formatWeekdayDayMonth } from '@/lib/business-days'
 import { ON_HOLD_REASON, ON_HOLD_REASON_OPTIONS, isOnHoldReason } from '@/lib/on-hold-reasons'
@@ -139,7 +139,7 @@ export default function StatusDialog({ ticket, issueTopics, open, initialStatus,
   }
 
   // Reopened is offered only while the ticket can be reopened (or when it already is Reopened).
-  const statusOptions = TICKET_STATUS_OPTIONS.filter(o => o.value !== 'REOPENED' || reopenUntil !== null || ticket.status === 'REOPENED')
+  const statusOptions = CHOOSABLE_STATUS_OPTIONS(ticket.status).filter(o => o.value !== 'REOPENED' || reopenUntil !== null || ticket.status === 'REOPENED')
   const reopenHint = reopenUntil ? `Can be reopened until ${formatWeekdayDayMonth(new Date(reopenUntil))}` : undefined
 
   const close = () => { if (!saving) onClose() }

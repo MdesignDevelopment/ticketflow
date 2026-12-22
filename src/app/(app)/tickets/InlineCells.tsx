@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode
 import { useRouter } from 'next/navigation'
 import { Avatar, AvatarGroup, Badge, Calendar, Combobox, Menu, MultiSelect, Popover, Spinner, useToast } from '@mdesign-solutions/ui'
 import { formatWeekdayDayMonth } from '@/lib/business-days'
-import { TICKET_STATUS_OPTIONS, TicketStatusPill, URGENCY_OPTIONS, UrgencyPill } from '@/components/ui/TicketPills'
+import { CHOOSABLE_STATUS_OPTIONS, TicketStatusPill, URGENCY_OPTIONS, UrgencyPill } from '@/components/ui/TicketPills'
 import StatusDialog from './StatusDialog'
 import type { TicketRow } from './TicketsTable'
 
@@ -281,16 +281,11 @@ export function StatusCell({ row, issueTopics }: { row: TicketRow; issueTopics: 
       }
       return
     }
-    if (next === 'ESCALATED_TO_L2') {
-      // Always through the dialog: it asks for the reason (pre-filled with the last one) and the Jira link.
-      setDialog({ open: true, status: next })
-      return
-    }
     save(next)
   }
 
   // Reopened is offered only while the ticket can be reopened (or when it already is Reopened).
-  const statusOptions = TICKET_STATUS_OPTIONS.filter(o => o.value !== 'REOPENED' || row.reopenUntil !== null || row.status === 'REOPENED')
+  const statusOptions = CHOOSABLE_STATUS_OPTIONS(row.status).filter(o => o.value !== 'REOPENED' || row.reopenUntil !== null || row.status === 'REOPENED')
   const reopenHint = row.reopenUntil ? `Can be reopened until ${formatWeekdayDayMonth(new Date(row.reopenUntil))}` : undefined
 
   return (

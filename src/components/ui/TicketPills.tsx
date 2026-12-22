@@ -27,6 +27,9 @@ export const URGENCY: Record<string, PillStyle> = {
 
 /** Ordered options for filters and selects: { value, label }. */
 export const TICKET_STATUS_OPTIONS = Object.entries(TICKET_STATUS).map(([value, s]) => ({ value, label: s.label }))
+/** Status choices for a ticket: L2 is only listed when the ticket is already there (it is reached by an approved request). */
+export const CHOOSABLE_STATUS_OPTIONS = (current: string) =>
+  TICKET_STATUS_OPTIONS.filter(o => o.value !== 'ESCALATED_TO_L2' || current === 'ESCALATED_TO_L2')
 export const URGENCY_OPTIONS = Object.entries(URGENCY).map(([value, s]) => ({ value, label: s.label }))
 
 const humanize = (v: string) => v.replace(/_/g, ' ').toLowerCase().replace(/^\w/, c => c.toUpperCase())

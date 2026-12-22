@@ -16,7 +16,6 @@ import {
 } from '@mdesign-solutions/ui'
 import { TICKET_STATUS_OPTIONS, URGENCY_OPTIONS } from '@/components/ui/TicketPills'
 import { ON_HOLD_REASON, ON_HOLD_REASON_OPTIONS, isOnHoldReason } from '@/lib/on-hold-reasons'
-import { ESCALATION_REASON_OPTIONS, isEscalationReason } from '@/lib/escalation-reasons'
 import type { TicketFormOptions } from '@/lib/ticket-form'
 import type { SavedTicket } from './TicketSavedDialog'
 
@@ -52,7 +51,6 @@ type FieldKey =
   | 'issueTopic'
   | 'description'
   | 'onHoldReason'
-  | 'escalationReason'
   | 'actualEnd'
   | 'documentationStatus'
 
@@ -67,13 +65,12 @@ const FIELD_ORDER: FieldKey[] = [
   'issueTopic',
   'description',
   'onHoldReason',
-  'escalationReason',
   'actualEnd',
   'documentationStatus',
 ]
 
 /** Fields inside "More fields": an error on one of them opens the accordion. */
-const MORE_FIELDS: FieldKey[] = ['onHoldReason', 'escalationReason', 'actualEnd', 'documentationStatus']
+const MORE_FIELDS: FieldKey[] = ['onHoldReason', 'actualEnd', 'documentationStatus']
 
 const CATEGORY_OPTIONS = [
   { value: 'CATEGORY_1', label: 'Category 1' },
@@ -96,8 +93,8 @@ const DOCUMENTATION_STATUS_OPTIONS = [
   { value: 'CREATED', label: 'Created' },
 ]
 
-/** A new ticket can never start as Reopened. */
-const CREATE_STATUS_OPTIONS = TICKET_STATUS_OPTIONS.filter(o => o.value !== 'REOPENED')
+/** A new ticket can never start as Reopened, and L2 is reached only through a reviewed request. */
+const CREATE_STATUS_OPTIONS = TICKET_STATUS_OPTIONS.filter(o => o.value !== 'REOPENED' && o.value !== 'ESCALATED_TO_L2')
 
 const DEFAULT_WORKING_DAYS = 3
 
@@ -149,7 +146,6 @@ export default function TicketCreateForm({ options, onSaved, onCancel, layout, f
   const [issueType, setIssueType] = useState(initial?.issueType ?? 'MARLIN_ISSUE')
   const [status, setStatus] = useState('NOT_YET_STARTED')
   const [onHoldReason, setOnHoldReason] = useState('')
-  const [escalationReason, setEscalationReason] = useState('')
   const [estimatedEnd, setEstimatedEnd] = useState<Date | null>(() => addWorkingDays(today, DEFAULT_WORKING_DAYS))
   const [actualEnd, setActualEnd] = useState<Date | null>(null)
   const [subcontractor, setSubcontractor] = useState<string | null>(initial?.subcontractor || null)
@@ -217,7 +213,6 @@ export default function TicketCreateForm({ options, onSaved, onCancel, layout, f
 
   const isDone = status === 'DONE' || status === 'DONE_BY_L2'
   const isOnHold = status === 'ON_HOLD'
-  const isEscalated = status === 'ESCALATED_TO_L2'
   const requiredWhenDone = isDone ? 'Required when status is Done' : undefined
 
   function validate(): Errors {
@@ -228,11 +223,7 @@ export default function TicketCreateForm({ options, onSaved, onCancel, layout, f
     if (!designPartner) e.designPartner = 'Choose a design partner.'
     if (issueTopic.length === 0) e.issueTopic = 'Pick at least one issue topic.'
     if (!description.trim()) e.description = 'Describe the issue.'
-    else if (status === 'ESCALATED_TO_L2' && !description.includes('atlassian.net')) {
-      e.description = 'Add the Jira link (atlassian.net) to the description when escalating to L2.'
-    }
     if (isOnHold && !isOnHoldReason(onHoldReason)) e.onHoldReason = 'Choose why the ticket is on hold.'
-    if (isEscalated && !isEscalationReason(escalationReason)) e.escalationReason = 'Choose why the ticket is escalated to L2.'
     if (isDone && !actualEnd) e.actualEnd = 'Add the actual end date when the status is Done.'
     if (isDone && (!documentationStatus || documentationStatus === 'UNKNOWN')) {
       e.documentationStatus = 'Choose the documentation status when the status is Done.'
@@ -276,7 +267,6 @@ export default function TicketCreateForm({ options, onSaved, onCancel, layout, f
       documentationIds: documentationIds.join(', '),
     }
     if (isOnHold) body.onHoldReason = onHoldReason
-    if (isEscalated) body.escalationReason = escalationReason
 
     setSubmittingBoth(true)
     try {
@@ -359,7 +349,6 @@ export default function TicketCreateForm({ options, onSaved, onCancel, layout, f
         onChange={e => {
           setStatus(e.target.value)
           clearError('onHoldReason')
-          clearError('escalationReason')
           clearError('actualEnd')
           clearError('documentationStatus')
         }}
@@ -375,19 +364,6 @@ export default function TicketCreateForm({ options, onSaved, onCancel, layout, f
           options={ON_HOLD_REASON_OPTIONS}
           hint={isOnHoldReason(onHoldReason) ? ON_HOLD_REASON[onHoldReason].hint : undefined}
           error={errors.onHoldReason}
-          required
-        />
-      )}
-
-      {isEscalated && (
-        <Select
-          id={fieldId('escalationReason')}
-          label="Escalation reason"
-          value={escalationReason}
-          onChange={e => { setEscalationReason(e.target.value); clearError('escalationReason') }}
-          placeholder="Choose a reason"
-          options={ESCALATION_REASON_OPTIONS}
-          error={errors.escalationReason}
           required
         />
       )}

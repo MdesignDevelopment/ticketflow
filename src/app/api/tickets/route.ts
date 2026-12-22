@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { auth } from '@/lib/auth'
 import { isOnHoldReason } from '@/lib/on-hold-reasons'
 import { isEscalationReason } from '@/lib/escalation-reasons'
+import { GATE_MESSAGE, isDirectEscalation } from '@/lib/escalation/gate'
 
 export async function GET(req: NextRequest) {
   const session = await auth()
@@ -94,6 +95,10 @@ export async function POST(req: NextRequest) {
   }
   if (typeof description !== 'string' || !description.trim()) {
     return NextResponse.json({ error: 'Describe the issue.' }, { status: 400 })
+  }
+
+  if (isDirectEscalation(null, status)) {
+    return NextResponse.json({ error: GATE_MESSAGE }, { status: 400 })
   }
 
   if ((status === 'DONE' || status === 'DONE_BY_L2') && !issueTopic) {

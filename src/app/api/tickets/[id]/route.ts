@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { auth } from '@/lib/auth'
 import { isOnHoldReason } from '@/lib/on-hold-reasons'
 import { isEscalationReason } from '@/lib/escalation-reasons'
+import { GATE_MESSAGE, isDirectEscalation } from '@/lib/escalation/gate'
 import { canReopen } from '@/lib/reopen-window'
 import { getDashboardSettings } from '@/lib/dashboard-settings.server'
 import { formatWeekdayDayMonth } from '@/lib/business-days'
@@ -68,6 +69,14 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       } else {
         data[key] = body[key]
       }
+    }
+  }
+
+  // A ticket reaches L2 only through an approved escalation request, never by a direct status change.
+  if (data.status === 'ESCALATED_TO_L2') {
+    const existing = await prisma.ticket.findUnique({ where: { id }, select: { status: true } })
+    if (isDirectEscalation(existing?.status ?? null, data.status as string)) {
+      return NextResponse.json({ error: GATE_MESSAGE }, { status: 400 })
     }
   }
 

@@ -16,8 +16,8 @@ import {
   Textarea,
   useToast,
 } from '@mdesign-solutions/ui'
-import { TICKET_STATUS_OPTIONS, URGENCY_OPTIONS } from '@/components/ui/TicketPills'
-import { ESCALATION_REASON_OPTIONS, isEscalationReason } from '@/lib/escalation-reasons'
+import { CHOOSABLE_STATUS_OPTIONS, URGENCY_OPTIONS } from '@/components/ui/TicketPills'
+import { ESCALATION_REASON_OPTIONS } from '@/lib/escalation-reasons'
 import { formatWeekdayDayMonth } from '@/lib/business-days'
 import { ON_HOLD_REASON, ON_HOLD_REASON_OPTIONS, isOnHoldReason } from '@/lib/on-hold-reasons'
 
@@ -190,15 +190,12 @@ export default function TicketEditForm({ ticket, documentations, engineers, popZ
 
         const isDone = form.status === 'DONE' || form.status === 'DONE_BY_L2'
         const isOnHold = form.status === 'ON_HOLD'
-        const isEscalated = form.status === 'ESCALATED_TO_L2'
         // Was enforced by the native required <select>; the Combobox has no native required check.
         if (!form.designPartner) { fail('designPartner', 'Design Partner is required.'); return }
         if (isDone && !body.issueTopic) { fail('issueTopic', 'Issue Topic is required when status is Done.'); return }
         if (isDone && !body.actualEnd) { fail('actualEnd', 'Actual End date is required when status is Done.'); return }
         if (isDone && (!body.documentationStatus || body.documentationStatus === 'UNKNOWN')) { fail('documentationStatus', 'Documentation Status is required when status is Done.'); return }
         if (isOnHold && !isOnHoldReason(form.onHoldReason)) { fail('onHoldReason', 'Choose why the ticket is on hold.'); return }
-        // Only when the ticket enters L2: editing other fields of a ticket already at L2 is never blocked.
-        if (isEscalated && ticket.status !== 'ESCALATED_TO_L2' && !isEscalationReason(form.escalationReason)) { fail('escalationReason', 'Choose why the ticket is escalated to L2.'); return }
         if (isOnHold && !form.description?.trim()) { fail('description', 'Description is required to justify why the ticket is On Hold.'); return }
         const res = await fetch(`/api/tickets/${ticket.id}`, {
           method: 'PATCH',
@@ -231,7 +228,7 @@ export default function TicketEditForm({ ticket, documentations, engineers, popZ
 
   // Reopened is offered only while the ticket can be reopened (or when it already is Reopened).
   const canReopenNow = reopenUntil !== null
-  const statusOptions = TICKET_STATUS_OPTIONS.filter(o => o.value !== 'REOPENED' || canReopenNow || ticket.status === 'REOPENED')
+  const statusOptions = CHOOSABLE_STATUS_OPTIONS(ticket.status).filter(o => o.value !== 'REOPENED' || canReopenNow || ticket.status === 'REOPENED')
   const reopenHint = reopenUntil ? `Can be reopened until ${formatWeekdayDayMonth(new Date(reopenUntil))}` : undefined
 
   const engineerOpts = engineers.map(eng => ({ value: eng.id, label: eng.name }))
