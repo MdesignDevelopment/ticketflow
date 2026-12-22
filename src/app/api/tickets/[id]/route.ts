@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { auth } from '@/lib/auth'
 import { isOnHoldReason } from '@/lib/on-hold-reasons'
 import { isEscalationReason } from '@/lib/escalation-reasons'
+import { applyTicketChangeHooks } from '@/lib/escalation/actions.server'
 import { GATE_MESSAGE, isDirectEscalation } from '@/lib/escalation/gate'
 import { canReopen } from '@/lib/reopen-window'
 import { getDashboardSettings } from '@/lib/dashboard-settings.server'
@@ -244,15 +245,25 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   }
 
   try {
-    const ticket = await prisma.ticket.update({
-      where: { id },
-      data,
-      include: {
-        engineer: { select: { id: true, name: true } },
-        coEngineers: { select: { id: true, name: true } },
-        solution: { select: { id: true, title: true } },
-        documentations: { select: { id: true, title: true } },
-      },
+    // A status or archive change also settles the ticket's latest escalation request, in the same transaction.
+    const prevStatus = (snapshot?.status as string | undefined) ?? null
+    const archiving = snapshot != null && 'archivedAt' in data && data.archivedAt != null && snapshot.archivedAt == null
+    const statusChanged = 'status' in data && prevStatus != null && data.status !== prevStatus
+    const ticket = await prisma.$transaction(async tx => {
+      const updated = await tx.ticket.update({
+        where: { id },
+        data,
+        include: {
+          engineer: { select: { id: true, name: true } },
+          coEngineers: { select: { id: true, name: true } },
+          solution: { select: { id: true, title: true } },
+          documentations: { select: { id: true, title: true } },
+        },
+      })
+      if (statusChanged || archiving) {
+        await applyTicketChangeHooks(tx, id, prevStatus ?? String(updated.status), String(data.status ?? updated.status), archiving)
+      }
+      return updated
     })
 
     if (coChange) {

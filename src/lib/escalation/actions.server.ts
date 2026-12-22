@@ -2,6 +2,7 @@
 import type { EscalationReason, EscalationVerdict, Prisma } from '@prisma/client'
 import { idsForHistory } from '@/lib/co-engineers'
 import { ACTION_STATE, type Action } from './routing'
+import { outcomeAction } from './outcome'
 
 type Tx = Prisma.TransactionClient
 
@@ -107,5 +108,39 @@ export async function decideRequest(
     }
   } else if (d.action === 'SOLVE') {
     await addCoEngineer(tx, request.ticketId, actorId, actorId, now)
+  }
+}
+
+/**
+ * Runs after a ticket's status or archived state changed, inside the same transaction: withdraws a stale PENDING
+ * request, records the quiet L2 outcome as a VALID entry, or flags an approved-then-Done ticket for an admin verdict.
+ */
+export async function applyTicketChangeHooks(
+  tx: Tx, ticketId: string, from: string, to: string, archiving: boolean,
+): Promise<void> {
+  const request = await tx.escalationRequest.findFirst({
+    where: { ticketId },
+    orderBy: { createdAt: 'desc' },
+    select: { id: true, state: true, sampled: true, decidedAt: true, verdicts: { select: { source: true } } },
+  })
+  if (!request) return
+  // PATCH writes this change's history row after the transaction, so leaving L2 right now is checked via `from`.
+  const wasAtL2Since = from === 'ESCALATED_TO_L2' ? true : request.decidedAt
+    ? (await tx.ticketHistory.count({
+        where: { ticketId, field: 'status', oldValue: 'ESCALATED_TO_L2', createdAt: { gt: request.decidedAt } },
+      })) > 0
+    : false
+  const action = outcomeAction({
+    from, to, archiving, wasAtL2Since,
+    request: { state: request.state, sampled: request.sampled, hasReviewerEntry: request.verdicts.some(e => e.source === 'REVIEWER') },
+  })
+  if (action === 'withdraw') {
+    await withdrawRequest(tx, request.id, true)
+  } else if (action === 'outcomeValid') {
+    await tx.escalationVerdictEntry.create({
+      data: { requestId: request.id, verdict: 'VALID', source: 'OUTCOME', weight: 0.5, byId: null },
+    })
+  } else if (action === 'flagAdmin') {
+    await tx.escalationRequest.update({ where: { id: request.id }, data: { needsAdminVerdict: true } })
   }
 }
