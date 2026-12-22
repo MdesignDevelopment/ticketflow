@@ -5,22 +5,33 @@ import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
 export interface BellItem {
-  /** assigned: a stored notification (id = its row id). help / onHold: computed (id = its read key). */
-  kind: 'assigned' | 'help' | 'onHold'
+  /**
+   * Stored notifications (id = its row id): assigned, review (an L2 request to decide), decided (an L2 decision, or a
+   * contest for admins). Computed (id = its read key): help, onHold, overdue (an L2 request pending too long, admins).
+   */
+  kind: 'assigned' | 'help' | 'onHold' | 'review' | 'decided' | 'overdue'
   id: string
   ticketId: string
   ticketNumber: string
+  /** Where the item opens; the ticket page when not set. */
+  href?: string
   /** Second line; null for none. */
   text: string | null
-  /** ISO: assigned at, help asked at, or on hold since. */
+  /** ISO: notified at, help asked at, on hold since, or L2 requested at. */
   since: string
 }
 
-const SECTIONS: Array<{ kind: BellItem['kind']; title: string; label: string }> = [
-  { kind: 'assigned', title: 'Assigned to you', label: 'Tickets assigned to you' },
-  { kind: 'help', title: 'Asking for help: join as a co-engineer', label: 'Tickets asking for help' },
-  { kind: 'onHold', title: 'On hold for over 7 days', label: 'Tickets on hold' },
+const SECTIONS: Array<{ kind: BellItem['kind']; title: string; label: string; summary: (n: number) => string }> = [
+  { kind: 'overdue', title: 'L2 requests waiting too long', label: 'Overdue L2 requests', summary: n => `${s(n, 'L2 request')} overdue` },
+  { kind: 'review', title: 'L2 requests to review', label: 'L2 requests to review', summary: n => `${s(n, 'L2 request')} to review` },
+  { kind: 'decided', title: 'L2 decisions', label: 'L2 decisions', summary: n => `${s(n, 'L2 decision')}` },
+  { kind: 'assigned', title: 'Assigned to you', label: 'Tickets assigned to you', summary: n => `${s(n, 'ticket')} assigned to you` },
+  { kind: 'help', title: 'Asking for help: join as a co-engineer', label: 'Tickets asking for help', summary: n => `${s(n, 'ticket')} asking for help` },
+  { kind: 'onHold', title: 'On hold for over 7 days', label: 'Tickets on hold', summary: n => `${s(n, 'ticket')} on hold for over 7 days` },
 ]
+
+/** Stored notifications are marked read by row id; the others by their computed key. */
+const STORED: ReadonlyArray<BellItem['kind']> = ['assigned', 'review', 'decided']
 
 const daysSince = (iso: string) => Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000)
 const ago = (iso: string) => { const d = daysSince(iso); return d === 0 ? 'today' : d === 1 ? '1 day' : `${d} days` }
@@ -47,8 +58,8 @@ export default function NotificationBellClient({ items }: { items: BellItem[] })
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          ids: list.filter(i => i.kind === 'assigned').map(i => i.id),
-          keys: list.filter(i => i.kind !== 'assigned').map(i => i.id),
+          ids: list.filter(i => STORED.includes(i.kind)).map(i => i.id),
+          keys: list.filter(i => !STORED.includes(i.kind)).map(i => i.id),
         }),
       })
       if (!res.ok) throw new Error()
@@ -62,16 +73,14 @@ export default function NotificationBellClient({ items }: { items: BellItem[] })
   function openTicket(item: BellItem) {
     setOpen(false)
     void markRead([item])
-    router.push(`/tickets/${item.ticketId}`)
+    router.push(item.href ?? `/tickets/${item.ticketId}`)
   }
 
   const byKind = (kind: BellItem['kind']) => shown.filter(i => i.kind === kind)
   const label = SECTIONS
     .map(sec => ({ sec, n: byKind(sec.kind).length }))
     .filter(x => x.n > 0)
-    .map(({ sec, n }) => sec.kind === 'assigned' ? `${s(n, 'ticket')} assigned to you`
-      : sec.kind === 'help' ? `${s(n, 'ticket')} asking for help`
-      : `${s(n, 'ticket')} on hold for over 7 days`)
+    .map(({ sec, n }) => sec.summary(n))
     .join(', ')
   const triggerLabel = count > 0 ? `${label}. Open notifications` : 'Notifications, none unread'
 
@@ -88,7 +97,7 @@ export default function NotificationBellClient({ items }: { items: BellItem[] })
         <div className="flex flex-col gap-3" style={{ maxHeight: 420, overflowY: 'auto' }}>
           {count === 0 ? (
             <EmptyState title="You're all caught up" icon="bell" titleAs="h3">
-              New assignments, help requests and tickets on hold for over 7 days show up here.
+              New assignments, help requests, L2 requests and tickets on hold for over 7 days show up here.
             </EmptyState>
           ) : (
             <div className="flex justify-end">

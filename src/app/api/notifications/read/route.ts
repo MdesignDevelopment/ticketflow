@@ -6,8 +6,9 @@ import { isComputedKey } from '@/lib/notification-keys'
 const MAX = 200
 
 /**
- * Marks bell items read for the signed-in user. `ids`: assignment notifications (only the user's own are touched).
- * `keys`: items computed from ticket state (help requests, long on-hold), see src/lib/notification-keys.ts.
+ * Marks bell items read for the signed-in user. `ids`: stored notifications (assignments, L2 requests and decisions;
+ * only the user's own are touched). `keys`: items computed from state (help requests, long on-hold, overdue L2
+ * requests), see src/lib/notification-keys.ts.
  */
 export async function POST(req: NextRequest) {
   const session = await auth()

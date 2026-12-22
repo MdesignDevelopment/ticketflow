@@ -15,3 +15,22 @@ export async function eligibleReviewerIds(
   })
   return users.map(u => u.id)
 }
+
+/** The viewer as a reviewer, read from the DB (the session does not carry the flag). Null when they may not review. */
+export async function reviewerOf(userId: string | null | undefined): Promise<{ id: string; isAdmin: boolean } | null> {
+  if (!userId) return null
+  const u = await prisma.user.findUnique({ where: { id: userId }, select: { active: true, role: true, canReviewEscalations: true } })
+  if (!u?.active || !(u.role === 'ADMIN' || u.canReviewEscalations)) return null
+  return { id: userId, isAdmin: u.role === 'ADMIN' }
+}
+
+/** Pending requests this reviewer may decide (the same rule as eligibleReviewerIds), for the nav badge. One query. */
+export function pendingReviewCount(reviewerId: string): Promise<number> {
+  return prisma.escalationRequest.count({
+    where: {
+      state: 'PENDING',
+      requestedById: { not: reviewerId },
+      ticket: { archivedAt: null, engineerId: { not: reviewerId }, coEngineers: { none: { id: reviewerId } } },
+    },
+  })
+}

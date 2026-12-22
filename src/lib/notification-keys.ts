@@ -4,6 +4,8 @@
  */
 export const helpKey = (ticketId: string, askedAt: Date | string) => `help:${ticketId}:${new Date(askedAt).getTime()}`
 export const onHoldKey = (ticketId: string, onHoldAt: Date | string) => `hold:${ticketId}:${new Date(onHoldAt).getTime()}`
+/** An L2 request still pending past the overdue limit (admins only). Named by the request, not the ticket. */
+export const overdueKey = (requestId: string, createdAt: Date | string) => `l2req:${requestId}:${new Date(createdAt).getTime()}`
 
-/** A key as sent by the client: `help:` or `hold:`, a ticket id, a time. */
-export const isComputedKey = (v: unknown): v is string => typeof v === 'string' && /^(help|hold):[a-z0-9]+:\d+$/i.test(v)
+/** A key as sent by the client: `help:`, `hold:` or `l2req:`, an id, a time. */
+export const isComputedKey = (v: unknown): v is string => typeof v === 'string' && /^(help|hold|l2req):[a-z0-9]+:\d+$/i.test(v)

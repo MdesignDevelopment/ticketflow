@@ -1,0 +1,106 @@
+/** What reviewers see of an L2 request: queue order, labels, bell text. Pure; never a credibility score. */
+import type { EscalationRoute, EscalationVerdict } from '@prisma/client'
+import type { EscalationReason } from '@/lib/escalation-reasons'
+import type { Evidence, EvidencePart } from './evidence'
+import { ALLOWED_VERDICTS, type Action } from './routing'
+
+const time = (d: Date | string) => new Date(d).getTime()
+
+/** Urgent requests first, then the oldest first. Returns a new array. */
+export function sortQueue<T extends { urgent: boolean; createdAt: Date | string }>(rows: readonly T[]): T[] {
+  return [...rows].sort((a, b) => Number(b.urgent) - Number(a.urgent) || time(a.createdAt) - time(b.createdAt))
+}
+
+/**
+ * Whether a reviewer (already known to be an active admin or allowed reviewer) may decide this request: not their own
+ * request, not a ticket they own or co-engineer on. Same rule as eligibleReviewerIds, without the query.
+ */
+export function canDecide(viewerId: string, requestedById: string, ticket: { engineerId: string; coEngineerIds: string[] }): boolean {
+  return viewerId !== requestedById && viewerId !== ticket.engineerId && !ticket.coEngineerIds.includes(viewerId)
+}
+
+/**
+ * Bell line for a stored escalation notification. ESCALATION_DECIDED goes to the requester for a decision, and to
+ * admins for a contest (the actor is then the requester).
+ */
+export function escalationBellItem(n: {
+  type: 'ESCALATION_REQUESTED' | 'ESCALATION_DECIDED'
+  actorName: string | null
+  recipientIsRequester: boolean
+}): { kind: 'review' | 'decided'; text: string } {
+  const who = n.actorName ?? 'Someone'
+  if (n.type === 'ESCALATION_REQUESTED') return { kind: 'review', text: `${who} requests L2` }
+  return { kind: 'decided', text: n.recipientIsRequester ? `${who} decided your L2 request` : `${who} contests an L2 decision` }
+}
+
+/** 0.75 → "45 min", 2 → "2 h", 2.25 → "2 h 15 min". */
+export function formatBusinessHours(hours: number): string {
+  const total = Math.max(0, Math.round(hours * 60))
+  const h = Math.floor(total / 60)
+  const m = total % 60
+  if (h === 0) return `${m} min`
+  return m === 0 ? `${h} h` : `${h} h ${m} min`
+}
+
+export const ROUTE_LABEL: Record<EscalationRoute, string> = { FAST_LANE: 'Fast lane', REVIEW: 'Review', REWORK: 'Rework' }
+
+export const EVIDENCE_PART_LABEL: Record<EvidencePart, string> = {
+  complete: 'Evidence complete',
+  l1Time: 'Enough L1 time',
+  uncommonAtL1: 'Topic rarely solved at L1',
+  noSolution: 'No solution in the Library',
+  helpAsked: 'Asked the team for help',
+  otherCap: 'Capped: reason Other',
+}
+
+export const VERDICT_LABEL: Record<EscalationVerdict, string> = {
+  VALID: 'Valid',
+  VALID_WRONG_ROUTE: 'Valid but wrong route',
+  PARTLY_VALID: 'Partly valid',
+  NOT_VALID: 'Not valid',
+}
+
+const ALL_VERDICTS = Object.keys(VERDICT_LABEL) as EscalationVerdict[]
+
+/** Verdict choices for an action (the API refuses the others); every verdict for an admin verdict (no action). */
+export function verdictOptions(action: Action | null): Array<{ value: EscalationVerdict; label: string }> {
+  return (action ? ALLOWED_VERDICTS[action] : ALL_VERDICTS).map(value => ({ value, label: VERDICT_LABEL[value] }))
+}
+
+/** The reviewer's four actions: radio label and description, primary button text, toast after it worked. */
+export const ACTIONS: Array<{ value: Action; label: string; description: string; submit: string; done: string }> = [
+  { value: 'APPROVE', label: 'Approve for L2', description: 'The ticket moves to Escalated to L2 with this reason.', submit: 'Approve for L2', done: 'Approved for L2' },
+  { value: 'ASSIGN', label: 'Assign an engineer', description: 'Add an engineer as co-engineer. The owner stays.', submit: 'Assign engineer', done: 'Engineer assigned' },
+  { value: 'SOLVE', label: 'Take it over', description: 'You join as co-engineer and solve it yourself.', submit: 'Take it over', done: 'You took it over' },
+  { value: 'SEND_BACK', label: 'Send back', description: 'It stays at L1. Your note tells the engineer what to do next.', submit: 'Send back', done: 'Sent back' },
+]
+
+type TextKey = Exclude<keyof Evidence, 'solutionLookedAt'>
+
+const FIELD_LABEL: Record<TextKey, string> = {
+  missingPermission: 'Missing action or permission',
+  tool: 'Tool',
+  toolNeed: 'What it must do',
+  steps: 'Steps to reproduce',
+  expectedActual: 'Expected and actual result',
+  recordId: 'Affected record or object ID',
+  justification: 'Why it needs L2',
+  tried: 'What was tried',
+}
+
+const REASON_FIELDS: Record<EscalationReason, TextKey[]> = {
+  NEEDS_L2_RIGHTS: ['missingPermission'],
+  NEEDS_L2_TOOLING: ['tool', 'toolNeed'],
+  SYSTEM_BUG: ['steps', 'expectedActual'],
+  MARLIN_DATA_ISSUE: ['recordId'],
+  OTHER: ['justification'],
+}
+
+/** The filled evidence fields of a stored request, labelled, in the order of the request form. */
+export function evidenceLines(evidence: unknown, reason: EscalationReason): Array<{ label: string; value: string }> {
+  const e = evidence && typeof evidence === 'object' ? (evidence as Record<string, unknown>) : {}
+  return [...REASON_FIELDS[reason], 'tried' as const].flatMap(key => {
+    const v = e[key]
+    return typeof v === 'string' && v.trim() ? [{ label: FIELD_LABEL[key], value: v.trim() }] : []
+  })
+}

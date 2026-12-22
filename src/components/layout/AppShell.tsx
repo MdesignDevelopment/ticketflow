@@ -2,6 +2,7 @@
 
 import {
   AppHeader,
+  Badge,
   Button,
   Drawer,
   Menu,
@@ -30,6 +31,9 @@ const MAIN_NAV: NavDef[] = [
   { label: 'Library', href: '/library', icon: 'layers' },
 ]
 
+/** Shown to admins and allowed reviewers only (see reviewCount). */
+const REVIEW_NAV: NavDef = { label: 'L2 review', href: '/review', icon: 'list-checks' }
+
 const ADMIN_NAV: NavDef[] = [
   { label: 'Internal dashboard', href: '/admin/internal-dashboard', icon: 'chart-column' },
   { label: 'Reporting', href: '/admin/reporting', icon: 'file-text' },
@@ -41,10 +45,12 @@ interface AppShellProps {
   user: { name?: string | null; email?: string | null; role?: string }
   /** Extra tools in the header, before the account menu (e.g. the notification bell). */
   headerActions?: ReactNode
+  /** Pending L2 requests the user may decide; null when they are not a reviewer (no "L2 review" item). */
+  reviewCount?: number | null
   children: ReactNode
 }
 
-export default function AppShell({ user, headerActions, children }: AppShellProps) {
+export default function AppShell({ user, headerActions, reviewCount = null, children }: AppShellProps) {
   const pathname = usePathname()
   const nav = useClientNav()
   const router = useRouter()
@@ -58,7 +64,7 @@ export default function AppShell({ user, headerActions, children }: AppShellProp
 
   // The most specific nav href that matches the path is the active one
   // (so a nested route like /dashboard/partners still lights up only its own entry).
-  const allHrefs = [...MAIN_NAV, ...ADMIN_NAV].map(n => n.href)
+  const allHrefs = [...MAIN_NAV, REVIEW_NAV, ...ADMIN_NAV].map(n => n.href)
   const activeHref = allHrefs
     .filter(h => pathname === h || pathname.startsWith(h + '/'))
     .sort((a, b) => b.length - a.length)[0]
@@ -82,6 +88,12 @@ export default function AppShell({ user, headerActions, children }: AppShellProp
     .filter(n => !isExternLike || n.href === '/dashboard' || n.href === '/library')
     .map(n => (isExternLike && n.href === '/library' ? { ...n, label: 'Professional request' } : n))
     .map(toItem)
+  if (reviewCount !== null) {
+    mainItems.push({
+      ...toItem(REVIEW_NAV),
+      ...(reviewCount > 0 ? { badge: <Badge>{reviewCount}</Badge> } : {}),
+    })
+  }
   const adminItems = ADMIN_NAV
     .filter(n => isAdmin || (role === 'EXTERN_PLUS' && n.href === '/admin/internal-dashboard'))
     .map(toItem)
