@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { credibilityOf, teamRate, type ScoredRequest } from './credibility'
-import { credibilityOverTime, explainRequest, lastMonthEnds } from './history'
+import { asOf, credibilityOverTime, explainRequest, lastMonthEnds } from './history'
 
 function req(id: string, at: string, verdict = 'VALID'): ScoredRequest {
   const d = new Date(at)
@@ -29,6 +29,27 @@ describe('credibilityOverTime', () => {
     const pts = credibilityOverTime(all, all, [octEnd])
     const only = credibilityOf(oct, teamRate(oct, octEnd), octEnd)
     expect(pts[0].confidence).toBe(only.confidence)
+    expect(pts[0].score).toBeNull()
+  })
+})
+
+describe('as of the month end', () => {
+  it('ignores verdicts and contests that arrived after the month end', () => {
+    const octEnd = new Date('2026-10-31T22:59:59.999Z')
+    const late = ['01', '05', '10', '15', '20', '25'].map(d => ({
+      ...req(`l${d}`, `2026-10-${d}T10:00:00Z`),
+      contestedAt: new Date('2026-11-19T10:00:00Z'),
+      entries: [{ verdict: 'NOT_VALID', source: 'REVIEWER', weight: 1, createdAt: new Date('2026-11-20T10:00:00Z') }],
+    }))
+    expect(credibilityOverTime(late, late, [octEnd])[0]).toMatchObject({ score: null, confidence: 0 })
+  })
+  it('asOf cuts entries and unsets a later contest', () => {
+    const end = new Date('2026-10-31T22:59:59.999Z')
+    const r = { ...req('x', '2026-10-05T10:00:00Z'), contestedAt: new Date('2026-11-02T10:00:00Z') }
+    r.entries.push({ verdict: 'VALID', source: 'CONTEST', weight: 1, createdAt: new Date('2026-11-03T10:00:00Z') })
+    const a = asOf(r, end)
+    expect(a.entries).toHaveLength(1)
+    expect(a.contestedAt).toBeNull()
   })
 })
 
@@ -64,5 +85,6 @@ describe('explainRequest', () => {
   })
   it('has no verdict for a withdrawn request', () => {
     expect(explainRequest(base({ state: 'WITHDRAWN' })).verdict).toBeNull()
+    expect(explainRequest(base({ state: 'WITHDRAWN', contestedAt: at(3) })).contest).toBe('none')
   })
 })

@@ -12,8 +12,8 @@ export function credibilityOverTime(
   monthEnds: Date[],
 ): Array<{ month: string; score: number | null; confidence: number }> {
   return monthEnds.map(end => {
-    const upTo = (r: ScoredRequest) => r.requestedAt.getTime() <= end.getTime()
-    const c = credibilityOf(mine.filter(upTo), teamRate(all.filter(upTo), end), end)
+    const asOfEnd = (rs: ScoredRequest[]) => rs.filter(r => r.requestedAt.getTime() <= end.getTime()).map(r => asOf(r, end))
+    const c = credibilityOf(asOfEnd(mine), teamRate(asOfEnd(all), end), end)
     return { month: MONTH_LABEL.format(new Date(end.getTime() - 86_400_000)), score: c.band === 'notEnough' ? null : c.score, confidence: c.confidence }
   })
 }
@@ -37,10 +37,23 @@ export function explainRequest(r: ScoredRequest): { verdict: string | null; sour
   const latest = sorted[sorted.length - 1]
   const eff = effectiveVerdict(r)
   let contest: ContestState = 'none'
-  if (r.contestedAt) {
+  if (r.contestedAt && r.state !== 'WITHDRAWN') {
     const settledAt = sorted.findIndex(e => e.source === 'CONTEST' && e.createdAt.getTime() >= r.contestedAt!.getTime())
     if (settledAt < 0) contest = 'open'
     else contest = settledAt > 0 && sorted[settledAt].verdict === sorted[settledAt - 1].verdict ? 'settledKept' : 'settledChanged'
   }
   return { verdict: eff && latest ? latest.verdict : null, source: eff && latest ? latest.source : null, contest }
+}
+
+/**
+ * The request as it stood at `end`: only verdict entries made by then, and a contest raised later is not a contest yet.
+ * Limit: WITHDRAWN has no timestamp, so a request withdrawn after `end` still counts as withdrawn in earlier months.
+ */
+export function asOf(r: ScoredRequest, end: Date): ScoredRequest {
+  const t = end.getTime()
+  return {
+    ...r,
+    entries: r.entries.filter(e => e.createdAt.getTime() <= t),
+    contestedAt: r.contestedAt && r.contestedAt.getTime() <= t ? r.contestedAt : null,
+  }
 }
