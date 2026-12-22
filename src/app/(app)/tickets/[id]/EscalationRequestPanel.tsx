@@ -1,13 +1,16 @@
 'use client'
 
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Alert, Button, Card, Dialog, StatusPill, Textarea, useToast } from '@mdesign-solutions/ui'
 import AppLink from '@/components/ui/AppLink'
 import { CONTEST_NOTE_MIN } from '@/lib/escalation/decision'
 import { requestPill } from './escalation-view'
 
-/** The ticket's latest L2 request as the engineer sees it: state, reviewer's note, solution. Never a score, route or verdict. */
+/**
+ * The ticket's latest L2 request as the engineer sees it: state, reviewer's note, solution, and (once approved) the
+ * evidence for L2. Never a score, route or verdict.
+ */
 export interface EscalationPanelData {
   requestId: string
   ticketId: string
@@ -22,9 +25,15 @@ export interface EscalationPanelData {
   decidedOn: string | null
   decisionNote: string | null
   solution: { id: string; title: string } | null
+  /** The evidence fields of an approved request, labelled; empty otherwise. */
+  evidence: Array<{ label: string; value: string }>
   contestedOn: string | null
+  contestResolvedOn: string | null
   canWithdraw: boolean
+  /** The viewer may contest this request's decision. */
   canContest: boolean
+  /** The viewer may contest the decision on an earlier request of theirs: one line and a button. */
+  earlierContest: { requestId: string; line: string } | null
 }
 
 const muted = { color: 'var(--ink-muted)', margin: 0 }
@@ -40,6 +49,7 @@ export default function EscalationRequestPanel({ data }: { data: EscalationPanel
 
   const pending = data.state === 'PENDING'
   const pill = requestPill(data)
+  const contestId = data.canContest ? data.requestId : data.earlierContest?.requestId
   const noteError = checked && note.trim().length < CONTEST_NOTE_MIN ? `Write at least ${CONTEST_NOTE_MIN} characters.` : undefined
 
   async function withdraw() {
@@ -71,7 +81,7 @@ export default function EscalationRequestPanel({ data }: { data: EscalationPanel
     if (note.trim().length < CONTEST_NOTE_MIN) return
     setBusy(true)
     try {
-      const res = await fetch(`/api/escalation-requests/${data.requestId}/contest`, {
+      const res = await fetch(`/api/escalation-requests/${contestId}/contest`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ note: note.trim() }),
@@ -121,7 +131,29 @@ export default function EscalationRequestPanel({ data }: { data: EscalationPanel
             Solution: <AppLink href="/library?tab=solutions">{data.solution.title}</AppLink>
           </p>
         )}
-        {data.contestedOn && <p className="body-sm" style={muted}>{`Contested on ${data.contestedOn}. An admin looks at it.`}</p>}
+        {data.evidence.length > 0 && (
+          <dl className="tf-kv">
+            {data.evidence.map(e => (
+              <Fragment key={e.label}>
+                <dt>{e.label}</dt>
+                <dd style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{e.value}</dd>
+              </Fragment>
+            ))}
+          </dl>
+        )}
+        {data.contestedOn && (
+          <p className="body-sm" style={muted}>
+            {data.contestResolvedOn
+              ? `Contested on ${data.contestedOn}. An admin reviewed it on ${data.contestResolvedOn}.`
+              : `Contested on ${data.contestedOn}. An admin looks at it.`}
+          </p>
+        )}
+        {data.earlierContest && (
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="body-sm" style={muted}>{data.earlierContest.line}</p>
+            <Button variant="secondary" size="sm" iconStart="message-square" onClick={() => setContestOpen(true)}>Contest decision</Button>
+          </div>
+        )}
       </div>
 
       <Dialog

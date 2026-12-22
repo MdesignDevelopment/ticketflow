@@ -5,9 +5,11 @@ import { prisma } from '@/lib/prisma'
 import { auth } from '@/lib/auth'
 import LinkButton from '@/components/ui/LinkButton'
 import { urgencyLabel } from '@/components/ui/TicketPills'
-import { escalationReasonLabel } from '@/lib/escalation-reasons'
-import { canWithdrawRequest, sharesTopic } from '@/lib/escalation/request'
-import { contestError } from '@/lib/escalation/decision'
+import { escalationReasonLabel, isEscalationReason } from '@/lib/escalation-reasons'
+import { canSeeRequestPanel, canWithdrawRequest, sharesTopic } from '@/lib/escalation/request'
+import { contestableRequest } from '@/lib/escalation/decision'
+import { evidenceLines } from '@/lib/escalation/review-view'
+import { reviewerOf } from '@/lib/escalation/reviewers.server'
 import { splitTopics } from '@/lib/ticket-topics'
 import { reopenUntilIso } from '@/lib/reopen-window'
 import { getDashboardSettings } from '@/lib/dashboard-settings.server'
@@ -134,7 +136,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
   const now = new Date()
 
   const settings = await getDashboardSettings()
-  const [ticket, documentations, engineers, popZones, issueTopics, solutionTopics, partners, latestRequest] = await Promise.all([
+  const [ticket, documentations, engineers, popZones, issueTopics, solutionTopics, partners, requests] = await Promise.all([
     prisma.ticket.findUnique({
       where: { id },
       include: {
@@ -156,22 +158,27 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
     canEdit ? prisma.issueTopic.findMany({ orderBy: { name: 'asc' }, select: { name: true } }) : [],
     canEdit ? prisma.solutionTopic.findMany({ orderBy: { name: 'asc' }, select: { name: true } }) : [],
     canEdit ? prisma.partner.findMany({ orderBy: { name: 'asc' }, select: { name: true } }) : [],
-    // The latest L2 request, as the engineer sees it: no score, route or verdict is loaded.
-    canEdit ? prisma.escalationRequest.findFirst({
+    // The ticket's L2 requests, newest first, as the engineer sees them: no score, route or verdict is loaded.
+    canEdit ? prisma.escalationRequest.findMany({
       where: { ticketId: id },
       orderBy: { createdAt: 'desc' },
       select: {
-        id: true, state: true, reason: true, createdAt: true, requestedById: true, autoWithdrawn: true,
-        decidedById: true, decidedAt: true, decisionNote: true, contestedAt: true,
+        id: true, state: true, reason: true, evidence: true, createdAt: true, requestedById: true, autoWithdrawn: true,
+        decidedById: true, decidedAt: true, decisionNote: true, contestedAt: true, contestResolvedAt: true,
         requestedBy: { select: { name: true } },
         decidedBy: { select: { name: true } },
         assignedTo: { select: { name: true } },
         solution: { select: { id: true, title: true } },
-        _count: { select: { verdicts: { where: { source: 'REVIEWER' } } } },
+        // When and by whom the request was reviewed, and the note: never the verdict itself.
+        verdicts: {
+          where: { source: 'REVIEWER' }, orderBy: { createdAt: 'desc' }, take: 1,
+          select: { createdAt: true, note: true, by: { select: { name: true } } },
+        },
       },
-    }) : null,
+    }) : [],
   ])
   if (!ticket) notFound()
+  const latestRequest = requests[0] ?? null
   const unreadNotifications = viewer.id
     ? (await prisma.notification.findMany({ where: { userId: viewer.id, ticketId: ticket.id, readAt: null }, select: { id: true } })).map(n => n.id)
     : []
@@ -298,7 +305,18 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
         solution: await topicSolution(ticket.id, ticket.issueTopic),
       }
     : null
-  const escalationPanel: EscalationPanelData | null = latestRequest
+  // The request card: the requester, the owner, co-engineers, admins and reviewers. Others only see the pending pill.
+  const people = { engineerId: ticket.engineerId, coEngineerIds }
+  const seesPanel = !!latestRequest && (canSeeRequestPanel(viewer, false, latestRequest.requestedById, people)
+    || canSeeRequestPanel(viewer, !!(await reviewerOf(viewer.id)), latestRequest.requestedById, people))
+  // The requester contests their most recent reviewed decision, even under a newer request.
+  const contestable = contestableRequest(
+    requests.map(r => ({ ...r, reviewedAt: r.verdicts[0]?.createdAt ?? null })), viewer.id, now, settings.escContestDays,
+  )
+  const reviewed = latestRequest?.verdicts[0] ?? null
+  const pillOf = (r: NonNullable<typeof latestRequest>) =>
+    requestPill({ ...r, assigneeName: r.assignedTo?.name ?? null, deciderName: r.decidedBy?.name ?? null })
+  const escalationPanel: EscalationPanelData | null = latestRequest && seesPanel
     ? {
         requestId: latestRequest.id,
         ticketId: ticket.id,
@@ -307,16 +325,24 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
         reasonLabel: escalationReasonLabel(latestRequest.reason),
         requesterName: latestRequest.requestedBy.name,
         requestedOn: formatWeekdayDayMonth(latestRequest.createdAt),
-        deciderName: latestRequest.decidedBy?.name ?? null,
+        // A reviewer's decision, or else an admin's verdict on a request nobody decided: who wrote the note, and when.
+        deciderName: latestRequest.decidedBy?.name ?? reviewed?.by?.name ?? null,
         assigneeName: latestRequest.assignedTo?.name ?? null,
-        decidedOn: latestRequest.decidedAt ? formatWeekdayDayMonth(latestRequest.decidedAt) : null,
-        decisionNote: latestRequest.decidedById ? latestRequest.decisionNote : null,
+        decidedOn: latestRequest.decidedById && latestRequest.decidedAt ? formatWeekdayDayMonth(latestRequest.decidedAt)
+          : reviewed ? formatWeekdayDayMonth(reviewed.createdAt) : null,
+        decisionNote: latestRequest.decidedById ? latestRequest.decisionNote : reviewed?.note ?? null,
         solution: latestRequest.solution,
+        // What the engineer gave as evidence, for L2 once the request is approved.
+        evidence: latestRequest.state === 'APPROVED' && isEscalationReason(latestRequest.reason)
+          ? evidenceLines(latestRequest.evidence, latestRequest.reason) : [],
         contestedOn: latestRequest.contestedAt ? formatWeekdayDayMonth(latestRequest.contestedAt) : null,
+        contestResolvedOn: latestRequest.contestResolvedAt ? formatWeekdayDayMonth(latestRequest.contestResolvedAt) : null,
         canWithdraw: requestPending && canWithdrawRequest(viewer, latestRequest, ticket),
-        // The requester contests a reviewer's decision once, within the contest window.
-        canContest: viewer.id === latestRequest.requestedById && !!latestRequest.decidedById
-          && contestError({ ...latestRequest, hasReviewerVerdict: latestRequest._count.verdicts > 0 }, now, settings.escContestDays) === null,
+        // The requester contests a reviewed decision once, within the contest window.
+        canContest: contestable?.id === latestRequest.id,
+        earlierContest: contestable && contestable.id !== latestRequest.id
+          ? { requestId: contestable.id, line: `Your earlier request of ${formatWeekdayDayMonth(contestable.createdAt)} · ${pillOf(contestable).label}` }
+          : null,
       }
     : null
 
@@ -333,7 +359,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
             <span className="font-mono body-ui" style={muted}>{ticket.ticketNumber}</span>
             <SituationPill pill={s.pill} />
             {s.subPill && <SituationPill pill={s.subPill} />}
-            {escalationPanel && requestPending && <SituationPill pill={requestPill(escalationPanel)} />}
+            {requestPending && <SituationPill pill={requestPill({ state: 'PENDING', autoWithdrawn: false, assigneeName: null, deciderName: null })} />}
             <Priority urgency={ticket.urgency} />
           </div>
           <div className="flex flex-wrap items-end justify-between gap-4">
@@ -538,6 +564,7 @@ async function topicSolution(ticketId: string, issueTopic: string | null): Promi
     where: { id: { not: ticketId }, solutionId: { not: null }, OR: topics.map(t => ({ issueTopic: { contains: t } })) },
     select: { issueTopic: true, solution: { select: { id: true, title: true } } },
     orderBy: { updatedAt: 'desc' },
+    take: 50,
   })
   return rows.find(r => r.solution && sharesTopic(topics, r.issueTopic))?.solution ?? null
 }
