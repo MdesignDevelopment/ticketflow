@@ -72,6 +72,38 @@ enum EscalationReason {
   OTHER
 }
 
+/// Where an L2 escalation request stands in review.
+enum EscalationRequestState {
+  PENDING
+  APPROVED
+  ASSIGNED
+  SOLVED_BY_REVIEWER
+  SENT_BACK
+  WITHDRAWN
+}
+
+/// Where the engine routed an escalation request: straight through, to a reviewer, or back for rework.
+enum EscalationRoute {
+  FAST_LANE
+  REVIEW
+  REWORK
+}
+
+/// A reviewer's judgement of whether an escalation was justified.
+enum EscalationVerdict {
+  VALID
+  VALID_WRONG_ROUTE
+  PARTLY_VALID
+  NOT_VALID
+}
+
+/// What produced a verdict entry: the reviewer's decision, the ticket outcome, or a contest resolution.
+enum VerdictSource {
+  REVIEWER
+  OUTCOME
+  CONTEST
+}
+
 enum DocumentationStatus {
   ALREADY_EXISTS
   NOT_NEEDED
@@ -81,35 +113,44 @@ enum DocumentationStatus {
 }
 
 model User {
-  id             String   @id @default(cuid())
-  name           String
-  email          String   @unique
-  password       String
-  role           Role     @default(ENGINEER)
-  engineerPrefix Int?     @unique
-  active         Boolean  @default(true)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id                   String   @id @default(cuid())
+  name                 String
+  email                String   @unique
+  password             String
+  role                 Role     @default(ENGINEER)
+  engineerPrefix       Int?     @unique
+  active               Boolean  @default(true)
+  /// Can review L2 escalation requests besides admins.
+  canReviewEscalations Boolean  @default(false)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
 
   /// Tickets this user owns.
-  tickets           Ticket[]           @relation("TicketOwner")
+  tickets                    Ticket[]                 @relation("TicketOwner")
   /// Tickets this user helped on as a co-engineer.
-  coTickets         Ticket[]           @relation("TicketCoEngineers")
+  coTickets                  Ticket[]                 @relation("TicketCoEngineers")
   /// Tickets this user marked solved (they get the credit).
-  solvedTickets     Ticket[]           @relation("TicketSolvedBy")
+  solvedTickets              Ticket[]                 @relation("TicketSolvedBy")
   /// Bell notifications sent to this user, and those this user caused.
-  notifications     Notification[]     @relation("NotificationRecipient")
-  notificationsSent Notification[]     @relation("NotificationActor")
-  notificationReads NotificationRead[]
-  solutions         Solution[]
-  ticketHistory     TicketHistory[]
-  settingsChanged   DashboardSetting[]
-  reports           Report[]
-  activities        Activity[]         @relation("ActivityEngineers")
-  activitiesLogged  Activity[]         @relation("ActivityCreatedBy")
-  incidents         Incident[]
-  reportExports     ReportExport[]
-  savedCharts       SavedChart[]
+  notifications              Notification[]           @relation("NotificationRecipient")
+  notificationsSent          Notification[]           @relation("NotificationActor")
+  notificationReads          NotificationRead[]
+  solutions                  Solution[]
+  ticketHistory              TicketHistory[]
+  settingsChanged            DashboardSetting[]
+  reports                    Report[]
+  activities                 Activity[]               @relation("ActivityEngineers")
+  activitiesLogged           Activity[]               @relation("ActivityCreatedBy")
+  incidents                  Incident[]
+  reportExports              ReportExport[]
+  savedCharts                SavedChart[]
+  /// Escalation requests this user made, decided, was assigned, or resolved a contest on.
+  escalationsRequested       EscalationRequest[]      @relation("EscalationRequester")
+  escalationsDecided         EscalationRequest[]      @relation("EscalationDecider")
+  escalationsAssigned        EscalationRequest[]      @relation("EscalationAssignee")
+  escalationContestsResolved EscalationRequest[]      @relation("EscalationContestResolver")
+  /// Verdict entries this user gave.
+  escalationVerdictsGiven    EscalationVerdictEntry[] @relation("EscalationVerdictBy")
 }
 
 model Ticket {
@@ -160,15 +201,16 @@ model Ticket {
   updatedAt        DateTime          @updatedAt
 
   /// The owner: the engineer the ticket belongs to from the start. Helpers are co-engineers; the owner stays.
-  engineer       User            @relation("TicketOwner", fields: [engineerId], references: [id])
+  engineer           User                @relation("TicketOwner", fields: [engineerId], references: [id])
   /// Engineers who took part in the fix besides the owner.
-  coEngineers    User[]          @relation("TicketCoEngineers")
-  solvedBy       User?           @relation("TicketSolvedBy", fields: [solvedById], references: [id], onDelete: SetNull)
-  solution       Solution?       @relation(fields: [solutionId], references: [id])
-  documentations Documentation[] @relation("TicketDocLinks")
-  attachments    Attachment[]
-  history        TicketHistory[]
-  notifications  Notification[]
+  coEngineers        User[]              @relation("TicketCoEngineers")
+  solvedBy           User?               @relation("TicketSolvedBy", fields: [solvedById], references: [id], onDelete: SetNull)
+  solution           Solution?           @relation(fields: [solutionId], references: [id])
+  documentations     Documentation[]     @relation("TicketDocLinks")
+  attachments        Attachment[]
+  history            TicketHistory[]
+  notifications      Notification[]
+  escalationRequests EscalationRequest[]
 }
 
 model Solution {
@@ -180,8 +222,9 @@ model Solution {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  createdBy User     @relation(fields: [createdById], references: [id])
-  tickets   Ticket[]
+  createdBy          User                @relation(fields: [createdById], references: [id])
+  tickets            Ticket[]
+  escalationRequests EscalationRequest[]
 }
 
 model Attachment {
@@ -419,6 +462,10 @@ enum NotificationType {
   TICKET_ASSIGNED
   /// Someone else added the user as a co-engineer.
   COENGINEER_ADDED
+  /// An L2 escalation request is waiting for a reviewer.
+  ESCALATION_REQUESTED
+  /// A reviewer decided an escalation request.
+  ESCALATION_DECIDED
 }
 
 /// A bell notification about an event (see src/lib/notifications.server.ts). Never sent for the user's own actions.
@@ -447,4 +494,77 @@ model NotificationRead {
   readAt DateTime @default(now())
 
   @@id([userId, key])
+}
+
+/// An engineer's request to escalate a ticket to L2, scored by the credibility engine and reviewed by an admin or an
+/// allowed reviewer. Stores the engine inputs and settings used so the score can be explained later.
+model EscalationRequest {
+  id                  String                 @id @default(cuid())
+  ticketId            String
+  ticket              Ticket                 @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  requestedById       String
+  requestedBy         User                   @relation("EscalationRequester", fields: [requestedById], references: [id])
+  createdAt           DateTime               @default(now())
+  reason              EscalationReason
+  /// What the engineer ticked and wrote as evidence.
+  evidence            Json
+  evidenceScore       Int
+  /// Per-part breakdown of evidenceScore.
+  evidenceParts       Json
+  /// Route the engine proposed, and the route actually taken (they differ after an override).
+  suggestedRoute      EscalationRoute
+  route               EscalationRoute
+  engineVersion       Int
+  /// The escalation settings in force when the request was made.
+  settingsSnap        Json
+  urgent              Boolean
+  late                Boolean
+  selfApproved        Boolean                @default(false)
+  /// Fast-lane request picked for a spot check.
+  sampled             Boolean                @default(false)
+  state               EscalationRequestState @default(PENDING)
+  decidedById         String?
+  decidedBy           User?                  @relation("EscalationDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt           DateTime?
+  decisionNote        String?                @db.Text
+  assignedToId        String?
+  assignedTo          User?                  @relation("EscalationAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  solutionId          String?
+  solution            Solution?              @relation(fields: [solutionId], references: [id], onDelete: SetNull)
+  contestNote         String?                @db.Text
+  contestedAt         DateTime?
+  /// Withdrawn by the system, not the engineer (for example the ticket left the escalation path).
+  autoWithdrawn       Boolean                @default(false)
+  /// Why the reviewer changed the engine's suggested route.
+  overrideNote        String?                @db.Text
+  /// What the engineer changed when resubmitting after SENT_BACK.
+  whatChanged         String?                @db.Text
+  /// A contest or conflict that only an admin can settle.
+  needsAdminVerdict   Boolean                @default(false)
+  contestResolvedById String?
+  contestResolvedBy   User?                  @relation("EscalationContestResolver", fields: [contestResolvedById], references: [id], onDelete: SetNull)
+  contestResolvedAt   DateTime?
+
+  verdicts EscalationVerdictEntry[]
+
+  @@index([ticketId])
+  @@index([requestedById, createdAt])
+  @@index([state])
+}
+
+/// One judgement on an escalation request. The credibility score weighs these entries, so a later outcome or contest
+/// adds an entry instead of rewriting the first verdict.
+model EscalationVerdictEntry {
+  id        String            @id @default(cuid())
+  requestId String
+  request   EscalationRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  verdict   EscalationVerdict
+  source    VerdictSource
+  weight    Float             @default(1)
+  byId      String?
+  by        User?             @relation("EscalationVerdictBy", fields: [byId], references: [id], onDelete: SetNull)
+  note      String?           @db.Text
+  createdAt DateTime          @default(now())
+
+  @@index([requestId, createdAt])
 }
