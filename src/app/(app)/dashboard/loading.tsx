@@ -1,55 +1,54 @@
+import { Skeleton, SkeletonGroup } from '@mdesign-solutions/ui'
+
 export default function DashboardLoading() {
   return (
-    <div style={{ padding: '32px', maxWidth: '1200px', margin: '0 auto' }}>
+    <SkeletonGroup loading label="Loading dashboard" className="tf-page">
       {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px' }}>
-        <div>
-          <div className="skeleton" style={{ width: 180, height: 28, marginBottom: 8 }} />
-          <div className="skeleton" style={{ width: 320, height: 16 }} />
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-col gap-2">
+          <Skeleton variant="block" width={80} height={12} />
+          <Skeleton variant="block" width={300} height={28} />
+          <Skeleton variant="block" width={380} height={16} />
         </div>
-        <div className="skeleton" style={{ width: 120, height: 36, borderRadius: 8 }} />
       </div>
 
-      {/* KPI row */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 12, marginBottom: 36 }}>
-        {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 12, padding: '20px 24px' }}>
-            <div className="skeleton" style={{ width: 80, height: 11, marginBottom: 10 }} />
-            <div className="skeleton" style={{ width: 60, height: 32 }} />
-          </div>
-        ))}
-      </div>
-
-      {/* Partner chart */}
-      <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 12, padding: 20, marginBottom: 16 }}>
-        <div className="skeleton" style={{ width: 260, height: 14, marginBottom: 16 }} />
-        <div className="skeleton" style={{ width: '100%', height: 400, borderRadius: 8 }} />
-      </div>
-
-      {/* Partner table */}
-      <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 12, overflow: 'hidden', marginBottom: 36 }}>
-        <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)' }}>
-          <div className="skeleton" style={{ width: 140, height: 14 }} />
+      {/* View bar: tabs left, page actions right */}
+      <div className="flex items-center justify-between" style={{ boxShadow: 'inset 0 -1px 0 var(--line)' }}>
+        <Skeleton variant="block" width={160} height={32} />
+        <div className="flex gap-2">
+          <Skeleton variant="block" width={32} height={32} />
+          <Skeleton variant="block" width={32} height={32} />
         </div>
+      </div>
+
+      {/* Alert */}
+      <Skeleton variant="block" height={64} />
+
+      {/* Six KPI tiles */}
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
         {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} style={{ display: 'flex', gap: 16, padding: '14px 20px', borderBottom: i < 5 ? '1px solid var(--border)' : 'none' }}>
-            <div className="skeleton" style={{ width: 160, height: 14, flexShrink: 0 }} />
-            {Array.from({ length: 5 }).map((_, j) => (
-              <div key={j} className="skeleton" style={{ flex: 1, height: 14 }} />
-            ))}
-          </div>
+          <Skeleton key={i} variant="card" lines={1} />
         ))}
       </div>
 
-      {/* Two chart cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 36 }}>
-        {[240, 200].map((h, i) => (
-          <div key={i} style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 12, padding: 20 }}>
-            <div className="skeleton" style={{ width: 140, height: 13, marginBottom: 16 }} />
-            <div className="skeleton" style={{ width: '100%', height: h, borderRadius: 8 }} />
-          </div>
-        ))}
+      {/* Age + workload */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Skeleton variant="block" height={360} />
+        <Skeleton variant="block" height={360} />
       </div>
-    </div>
+
+      {/* Waiting */}
+      <Skeleton variant="block" height={360} />
+
+      {/* L2 escalations */}
+      <Skeleton variant="block" height={520} />
+
+      {/* Three lists */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <Skeleton variant="block" height={220} />
+        <Skeleton variant="block" height={220} />
+        <Skeleton variant="block" height={220} />
+      </div>
+    </SkeletonGroup>
   )
 }

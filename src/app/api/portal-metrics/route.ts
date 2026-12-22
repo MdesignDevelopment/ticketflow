@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { CREDITED_ENGINEER_SQL } from '@/lib/co-engineers'
 
 // Standard portal-metrics endpoint consumed by the MD portal (EmploLink).
 // GET /api/portal-metrics?from=YYYY-MM-DD&to=YYYY-MM-DD
@@ -110,9 +111,10 @@ export async function GET(req: NextRequest) {
           FILTER (WHERE t."actualEnd" BETWEEN ${fromDate} AND ${toDate} AND t.status IN ('DONE','DONE_BY_L2')))::float AS avg_days,
         count(*) FILTER (WHERE t."updatedAt" BETWEEN ${fromDate} AND ${toDate} AND t.status = 'ESCALATED_TO_L2')::int AS escalated,
         count(*) FILTER (WHERE t."actualEnd" BETWEEN ${fromDate} AND ${toDate} AND t."documentationStatus" = 'CREATED')::int AS docs_created,
-        count(*) FILTER (WHERE t.status IN ('NOT_YET_STARTED','IN_PROGRESS','ON_HOLD'))::int AS open_backlog
+        count(*) FILTER (WHERE t.status IN ('NOT_YET_STARTED','IN_PROGRESS','ON_HOLD','REOPENED'))::int AS open_backlog
       FROM "User" u
-      LEFT JOIN "Ticket" t ON t."engineerId" = u.id
+      -- A solved ticket counts for whoever marked it solved, an open one for its owner.
+      LEFT JOIN "Ticket" t ON ${CREDITED_ENGINEER_SQL} = u.id
       WHERE u.role = 'ENGINEER' AND u.active
       GROUP BY u.id, u.email, u.name
       ORDER BY resolved DESC

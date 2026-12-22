@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { creditedEngineerId } from '@/lib/co-engineers'
 
 type MonthRow = { month: string; total: bigint; resolved: bigint }
 
@@ -46,7 +47,8 @@ export async function GET(req: NextRequest) {
     prisma.ticket.groupBy({ by: ['urgency'], where: base, _count: true }),
     prisma.ticket.groupBy({ by: ['canUserSolve'], where: base, _count: true }),
     prisma.ticket.groupBy({ by: ['issueType'], where: base, _count: true }),
-    prisma.ticket.groupBy({ by: ['engineerId'], where: base, _count: true, orderBy: { _count: { engineerId: 'desc' } } }),
+    // Owner and solver, so a solved ticket can be credited to whoever marked it solved.
+    prisma.ticket.groupBy({ by: ['engineerId', 'solvedById', 'status'], where: base, _count: true }),
     from && to
       ? prisma.$queryRaw<MonthRow[]>`
           SELECT TO_CHAR(DATE_TRUNC('month', "startDate"), 'Mon YY') as month,
@@ -124,7 +126,12 @@ export async function GET(req: NextRequest) {
       .sort((a, b) => URGENCY_ORDER.indexOf(a.name) - URGENCY_ORDER.indexOf(b.name)),
     byCanUserSolve: byCanUserSolve.map(d => ({ name: CAN_FIX_LABELS[d.canUserSolve as string] ?? String(d.canUserSolve), value: d._count })),
     byIssueType: byIssueType.map(d => ({ name: d.issueType === 'MARLIN_ISSUE' ? 'Marlin' : 'Comsof', value: d._count })),
-    byEngineer: byEngineer.map(d => ({ name: engineerMap[d.engineerId as string] ?? String(d.engineerId), value: d._count })),
+    byEngineer: [...byEngineer.reduce((m, d) => {
+      const id = creditedEngineerId(d)
+      return m.set(id, (m.get(id) ?? 0) + d._count)
+    }, new Map<string, number>())]
+      .sort((a, b) => b[1] - a[1])
+      .map(([id, value]) => ({ name: engineerMap[id] ?? id, value })),
     monthlyTrend: monthlyRaw.map(r => ({ month: r.month, total: Number(r.total), resolved: Number(r.resolved) })),
   })
 }

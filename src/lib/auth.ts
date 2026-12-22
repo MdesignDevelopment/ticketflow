@@ -11,6 +11,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       credentials: {
         email: { label: 'Email', type: 'email' },
         password: { label: 'Password', type: 'password' },
+        remember: { label: 'Keep me signed in', type: 'checkbox' },
       },
       async authorize(credentials) {
         if (!credentials?.email || !credentials?.password) return null
@@ -20,7 +21,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         if (!user || !user.active) return null
         const valid = await bcrypt.compare(credentials.password as string, user.password)
         if (!valid) return null
-        return { id: user.id, name: user.name, email: user.email, role: user.role, engineerPrefix: user.engineerPrefix }
+        return {
+          id: user.id, name: user.name, email: user.email, role: user.role, engineerPrefix: user.engineerPrefix,
+          remember: credentials.remember === 'true',
+        }
       },
     }),
   ],

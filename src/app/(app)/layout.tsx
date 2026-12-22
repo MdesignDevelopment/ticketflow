@@ -1,7 +1,8 @@
 import { redirect } from 'next/navigation'
 import { auth } from '@/lib/auth'
-import Sidebar from '@/components/layout/Sidebar'
+import AppShell from '@/components/layout/AppShell'
 import NotificationBell from '@/components/layout/NotificationBell'
+import { pendingReviewCount, reviewerOf } from '@/lib/escalation/reviewers.server'
 
 export const dynamic = 'force-dynamic'
 
@@ -9,28 +10,24 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const session = await auth()
   if (!session) redirect('/login')
 
-  const user = session.user as any
+  const user = session.user as { id?: string; role?: string } | undefined
   const isEngineer = user?.role === 'ENGINEER'
   const isAdmin = user?.role === 'ADMIN'
+  // Admins and allowed reviewers get "L2 review" in the nav, with the pending requests they may decide.
+  const reviewer = await reviewerOf(user?.id)
+  const reviewCount = reviewer ? await pendingReviewCount(reviewer.id) : null
 
   return (
-    <div className="flex h-screen overflow-hidden">
-      <Sidebar user={{ name: session.user?.name, email: session.user?.email, role: user?.role }} />
-      <div className="flex-1 flex flex-col overflow-hidden">
-        {(isEngineer || isAdmin) && user?.id && (
-          <div style={{
-            display: 'flex', justifyContent: 'flex-end', alignItems: 'center',
-            padding: '8px 20px', flexShrink: 0,
-            borderBottom: '1px solid var(--border)',
-            background: 'var(--background)',
-          }}>
-            <NotificationBell userId={user.id} isAdmin={isAdmin} />
-          </div>
-        )}
-        <main className="flex-1 overflow-y-auto" style={{ background: 'var(--background)' }}>
-          {children}
-        </main>
-      </div>
-    </div>
+    <AppShell
+      user={{ name: session.user?.name, email: session.user?.email, role: user?.role }}
+      reviewCount={reviewCount}
+      headerActions={
+        (isEngineer || isAdmin) && user?.id
+          ? <NotificationBell userId={user.id} isAdmin={isAdmin} />
+          : null
+      }
+    >
+      {children}
+    </AppShell>
   )
 }

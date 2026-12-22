@@ -22,6 +22,8 @@ enum TicketStatus {
   DONE
   DONE_BY_L2
   ESCALATED_TO_L2
+  /// Partner came back inside the reopen window after the ticket was solved (DONE / DONE_BY_L2).
+  REOPENED
 }
 
 enum Urgency {
@@ -49,6 +51,59 @@ enum CanUserSolve {
   PARTIALLY
 }
 
+/// Why a ticket is ON_HOLD. Required when a ticket enters ON_HOLD; cleared when it leaves.
+enum OnHoldReason {
+  WAITING_PARTNER
+  WAITING_INTERNAL
+  /// The engineer asked L2 something and solves the ticket themselves (≠ status ESCALATED_TO_L2, where L2 takes it over).
+  WAITING_L2
+  WAITING_MEETING
+  SYSTEM_PROBLEM
+  OUT_OF_SCOPE
+  OTHER
+}
+
+/// Why a ticket was escalated to L2. Required when a ticket enters ESCALATED_TO_L2.
+enum EscalationReason {
+  NEEDS_L2_RIGHTS
+  NEEDS_L2_TOOLING
+  SYSTEM_BUG
+  MARLIN_DATA_ISSUE
+  OTHER
+}
+
+/// Where an L2 escalation request stands in review.
+enum EscalationRequestState {
+  PENDING
+  APPROVED
+  ASSIGNED
+  SOLVED_BY_REVIEWER
+  SENT_BACK
+  WITHDRAWN
+}
+
+/// Where the engine routed an escalation request: straight through, to a reviewer, or back for rework.
+enum EscalationRoute {
+  FAST_LANE
+  REVIEW
+  REWORK
+}
+
+/// A reviewer's judgement of whether an escalation was justified.
+enum EscalationVerdict {
+  VALID
+  VALID_WRONG_ROUTE
+  PARTLY_VALID
+  NOT_VALID
+}
+
+/// What produced a verdict entry: the reviewer's decision, the ticket outcome, or a contest resolution.
+enum VerdictSource {
+  REVIEWER
+  OUTCOME
+  CONTEST
+}
+
 enum DocumentationStatus {
   ALREADY_EXISTS
   NOT_NEEDED
@@ -58,19 +113,46 @@ enum DocumentationStatus {
 }
 
 model User {
-  id             String    @id @default(cuid())
-  name           String
-  email          String    @unique
-  password       String
-  role           Role      @default(ENGINEER)
-  engineerPrefix Int?      @unique
-  active         Boolean   @default(true)
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  id                   String   @id @default(cuid())
+  name                 String
+  email                String   @unique
+  password             String
+  role                 Role     @default(ENGINEER)
+  engineerPrefix       Int?     @unique
+  active               Boolean  @default(true)
+  /// Can review L2 escalation requests besides admins.
+  canReviewEscalations Boolean  @default(false)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
 
-  tickets        Ticket[]
-  solutions      Solution[]
-  ticketHistory  TicketHistory[]
+  /// Tickets this user owns.
+  tickets                    Ticket[]                 @relation("TicketOwner")
+  /// Tickets this user helped on as a co-engineer.
+  coTickets                  Ticket[]                 @relation("TicketCoEngineers")
+  /// Tickets this user marked solved (they get the credit).
+  solvedTickets              Ticket[]                 @relation("TicketSolvedBy")
+  /// Bell notifications sent to this user, and those this user caused.
+  notifications              Notification[]           @relation("NotificationRecipient")
+  notificationsSent          Notification[]           @relation("NotificationActor")
+  notificationReads          NotificationRead[]
+  solutions                  Solution[]
+  ticketHistory              TicketHistory[]
+  settingsChanged            DashboardSetting[]
+  reports                    Report[]
+  activities                 Activity[]               @relation("ActivityEngineers")
+  activitiesLogged           Activity[]               @relation("ActivityCreatedBy")
+  incidents                  Incident[]
+  reportExports              ReportExport[]
+  savedCharts                SavedChart[]
+  /// Escalation requests this user made, decided, was assigned, or resolved a contest on.
+  escalationsRequested       EscalationRequest[]      @relation("EscalationRequester")
+  escalationsDecided         EscalationRequest[]      @relation("EscalationDecider")
+  escalationsAssigned        EscalationRequest[]      @relation("EscalationAssignee")
+  escalationContestsResolved EscalationRequest[]      @relation("EscalationContestResolver")
+  /// Verdict entries this user gave.
+  escalationVerdictsGiven    EscalationVerdictEntry[] @relation("EscalationVerdictBy")
+  /// Periods this user is away (leave, project work) and gets no tickets assigned.
+  unavailability             Unavailability[]
 }
 
 model Ticket {
@@ -93,32 +175,58 @@ model Ticket {
   isValidTicket       Boolean             @default(true)
   isOutlier           Boolean             @default(false)
 
-  issueTopic          String?
-  solutionTopic       String?
-  engineerId          String
-  onHoldAt            DateTime?
-  archivedAt          DateTime?
-  createdAt           DateTime            @default(now())
-  updatedAt           DateTime            @updatedAt
+  issueTopic       String?
+  solutionTopic    String?
+  engineerId       String
+  onHoldAt         DateTime?
+  onHoldReason     OnHoldReason?
+  /// Last time a reminder was sent to the partner while ON_HOLD; reset when the ticket enters or leaves ON_HOLD.
+  lastReminderAt   DateTime?
+  escalationReason EscalationReason?
+  /// How many times the ticket went DONE/DONE_BY_L2 -> REOPENED.
+  reopenCount      Int               @default(0)
+  /// When the ticket was received: createdAt for new tickets; set by the backfill for old ones (see scripts/backfill).
+  receivedAt       DateTime?
+  /// When the current owner got the ticket (creation, then every engineer change).
+  assignedAt       DateTime?
+  /// First reply to the partner: the confirmation email copied, or "Mark confirmation sent".
+  firstReplyAt     DateTime?
+  /// Last time the ticket entered DONE / DONE_BY_L2 (start of the reopen window).
+  solvedAt         DateTime?
+  /// Who marked it solved, set with solvedAt. Per-engineer solved figures credit this person; null (tickets solved
+  /// before co-engineers existed) credits the owner. See src/lib/co-engineers.ts.
+  solvedById       String?
+  /// The owner asked for help: other engineers can join as co-engineers. Cleared when someone joins or the ticket is solved.
+  helpRequestedAt  DateTime?
+  archivedAt       DateTime?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
 
-  engineer            User                @relation(fields: [engineerId], references: [id])
-  solution            Solution?           @relation(fields: [solutionId], references: [id])
-  documentations      Documentation[]     @relation("TicketDocLinks")
-  attachments         Attachment[]
-  history             TicketHistory[]
+  /// The owner: the engineer the ticket belongs to from the start. Helpers are co-engineers; the owner stays.
+  engineer           User                @relation("TicketOwner", fields: [engineerId], references: [id])
+  /// Engineers who took part in the fix besides the owner.
+  coEngineers        User[]              @relation("TicketCoEngineers")
+  solvedBy           User?               @relation("TicketSolvedBy", fields: [solvedById], references: [id], onDelete: SetNull)
+  solution           Solution?           @relation(fields: [solutionId], references: [id])
+  documentations     Documentation[]     @relation("TicketDocLinks")
+  attachments        Attachment[]
+  history            TicketHistory[]
+  notifications      Notification[]
+  escalationRequests EscalationRequest[]
 }
 
 model Solution {
-  id          String    @id @default(cuid())
+  id          String   @id @default(cuid())
   title       String
-  description String?   @db.Text
+  description String?  @db.Text
   category    String?
   createdById String
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
-  createdBy   User      @relation(fields: [createdById], references: [id])
-  tickets     Ticket[]
+  createdBy          User                @relation(fields: [createdById], references: [id])
+  tickets            Ticket[]
+  escalationRequests EscalationRequest[]
 }
 
 model Attachment {
@@ -131,7 +239,7 @@ model Attachment {
   mimeType  String?
   createdAt DateTime @default(now())
 
-  ticket    Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
 }
 
 model Documentation {
@@ -174,16 +282,310 @@ model SolutionTopic {
 }
 
 model TicketHistory {
-  id         String   @id @default(cuid())
-  ticketId   String
-  ticket     Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
-  userId     String?
-  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
-  field      String
-  oldValue   String?
-  newValue   String?
-  createdAt  DateTime @default(now())
+  id        String   @id @default(cuid())
+  ticketId  String
+  ticket    Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  field     String
+  oldValue  String?
+  newValue  String?
+  createdAt DateTime @default(now())
 
   @@index([ticketId])
   @@index([createdAt])
+}
+
+/// Editable thresholds of the internal dashboard (Admin > Settings). Keys and defaults live in src/lib/dashboard-settings.ts;
+/// a missing row means "use the default".
+model DashboardSetting {
+  key         String   @id
+  value       Int
+  updatedAt   DateTime @updatedAt
+  updatedById String?
+  updatedBy   User?    @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+}
+
+enum ReportStatus {
+  DRAFT
+  FINAL
+}
+
+/// A team-lead report on the Reporting page (admin only). The period is fixed at creation (resolved days);
+/// a draft recalculates its figures on every open, a final one keeps the snapshot taken when it was finalised.
+model Report {
+  id          String         @id @default(cuid())
+  title       String
+  /// Preset used to create it: thisWeek | lastWeek | thisMonth | lastMonth | lastQuarter | custom
+  framePreset String
+  /// Inclusive Brussels days, yyyy-mm-dd.
+  fromDay     String
+  toDay       String
+  prevFromDay String?
+  prevToDay   String?
+  status      ReportStatus   @default(DRAFT)
+  /// The team lead's write-up (sanitised HTML, see src/lib/report-html.ts). Legacy: pre-blocks reports only.
+  bodyHtml    String         @default("") @db.Text
+  /// Ordered block list (see src/lib/report-blocks.ts). Null until the first save; the client then sees defaultBlocks().
+  blocks      Json?
+  /// Figures frozen when the report was finalised (null while draft).
+  figures     Json?
+  authorId    String
+  author      User           @relation(fields: [authorId], references: [id])
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  finalizedAt DateTime?
+  exports     ReportExport[]
+
+  @@index([authorId])
+  @@index([createdAt])
+}
+
+/// Team work outside tickets (Reporting > Activities). Admins log it; hours are per person.
+enum ActivityType {
+  ADDRESSES
+  AAP
+  POSTING_SESSION
+  SIDE_PROJECT
+  OTHER
+}
+
+model Activity {
+  id          String       @id @default(cuid())
+  /// Brussels day, yyyy-mm-dd.
+  day         String
+  type        ActivityType
+  /// Side project name (e.g. BIM, risk analysis); only for SIDE_PROJECT.
+  projectName String?
+  /// Hours spent by EACH engineer listed.
+  hours       Float
+  description String?      @db.Text
+  engineers   User[]       @relation("ActivityEngineers")
+  createdById String
+  createdBy   User         @relation("ActivityCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@index([day])
+}
+
+/// Outages and system crashes shown as markers on the report charts.
+enum IncidentType {
+  OUTAGE
+  SYSTEM_CRASH
+  OTHER
+}
+
+model Incident {
+  id          String       @id @default(cuid())
+  /// Brussels days, yyyy-mm-dd; endDay null = a single day.
+  startDay    String
+  endDay      String?
+  title       String
+  type        IncidentType
+  description String?      @db.Text
+  createdById String
+  createdBy   User         @relation(fields: [createdById], references: [id])
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@index([startDay])
+}
+
+enum ReportExportFormat {
+  PDF
+  XLSX
+}
+
+/// An exported report file, kept byte-for-byte for the Archive tab (stored in the database, ~30-150 KB each).
+/// The report fields are copied so the archive entry stays readable if a draft report is deleted later.
+model ReportExport {
+  id           String             @id @default(cuid())
+  reportId     String?
+  report       Report?            @relation(fields: [reportId], references: [id], onDelete: SetNull)
+  reportTitle  String
+  fromDay      String
+  toDay        String
+  reportStatus ReportStatus
+  format       ReportExportFormat
+  filename     String
+  mimeType     String
+  size         Int
+  data         Bytes
+  exportedById String
+  exportedBy   User               @relation(fields: [exportedById], references: [id])
+  createdAt    DateTime           @default(now())
+
+  @@index([createdAt])
+  @@index([exportedById])
+}
+
+/// A custom chart saved to the shared library (Reporting > Saved charts), ready to insert into any report.
+/// `config` is a ChartConfig (see src/lib/custom-chart.ts); a report block keeps its own copy.
+model SavedChart {
+  id          String   @id @default(cuid())
+  name        String
+  config      Json
+  createdById String
+  createdBy   User     @relation(fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([name])
+}
+
+/// A section of the Library's "Professional request" tab (a user-made heading that groups links).
+model ProfessionalRequestSection {
+  id        String                    @id @default(cuid())
+  name      String                    @unique
+  order     Int                       @default(0)
+  links     ProfessionalRequestLink[]
+  createdAt DateTime                  @default(now())
+  updatedAt DateTime                  @updatedAt
+}
+
+/// A link filed under one Professional request section. Deleting the section deletes its links.
+model ProfessionalRequestLink {
+  id          String                     @id @default(cuid())
+  title       String
+  url         String
+  description String?                    @db.Text
+  order       Int                        @default(0)
+  sectionId   String
+  section     ProfessionalRequestSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  createdAt   DateTime                   @default(now())
+  updatedAt   DateTime                   @updatedAt
+
+  @@index([sectionId])
+}
+
+enum NotificationType {
+  /// Someone else made the user the owner (ticket created for them, or owner changed).
+  TICKET_ASSIGNED
+  /// Someone else added the user as a co-engineer.
+  COENGINEER_ADDED
+  /// An L2 escalation request is waiting for a reviewer.
+  ESCALATION_REQUESTED
+  /// A reviewer decided an escalation request.
+  ESCALATION_DECIDED
+}
+
+/// A bell notification about an event (see src/lib/notifications.server.ts). Never sent for the user's own actions.
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  ticketId  String
+  ticket    Ticket           @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  actorId   String?
+  actor     User?            @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+  createdAt DateTime         @default(now())
+  readAt    DateTime?
+
+  @@index([userId, readAt])
+  @@index([ticketId])
+}
+
+/// "Mark as read" for bell items computed from ticket state (help requests, long on-hold). The key names the item and
+/// the moment it started (src/lib/notification-keys.ts), so a new help request on the same ticket shows again.
+model NotificationRead {
+  userId String
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  key    String
+  readAt DateTime @default(now())
+
+  @@id([userId, key])
+}
+
+/// An engineer's request to escalate a ticket to L2, scored by the credibility engine and reviewed by an admin or an
+/// allowed reviewer. Stores the engine inputs and settings used so the score can be explained later.
+model EscalationRequest {
+  id                  String                 @id @default(cuid())
+  ticketId            String
+  ticket              Ticket                 @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  requestedById       String
+  requestedBy         User                   @relation("EscalationRequester", fields: [requestedById], references: [id])
+  createdAt           DateTime               @default(now())
+  reason              EscalationReason
+  /// What the engineer ticked and wrote as evidence.
+  evidence            Json
+  evidenceScore       Int
+  /// Per-part breakdown of evidenceScore.
+  evidenceParts       Json
+  /// Route the engine proposed, and the route actually taken (they differ after an override).
+  suggestedRoute      EscalationRoute
+  route               EscalationRoute
+  engineVersion       Int
+  /// The escalation settings in force when the request was made.
+  settingsSnap        Json
+  urgent              Boolean
+  late                Boolean
+  selfApproved        Boolean                @default(false)
+  /// Fast-lane request picked for a spot check.
+  sampled             Boolean                @default(false)
+  state               EscalationRequestState @default(PENDING)
+  decidedById         String?
+  decidedBy           User?                  @relation("EscalationDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt           DateTime?
+  decisionNote        String?                @db.Text
+  assignedToId        String?
+  assignedTo          User?                  @relation("EscalationAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  solutionId          String?
+  solution            Solution?              @relation(fields: [solutionId], references: [id], onDelete: SetNull)
+  contestNote         String?                @db.Text
+  contestedAt         DateTime?
+  /// Withdrawn by the system, not the engineer (for example the ticket left the escalation path).
+  autoWithdrawn       Boolean                @default(false)
+  /// Why the reviewer changed the engine's suggested route.
+  overrideNote        String?                @db.Text
+  /// What the engineer changed when resubmitting after SENT_BACK.
+  whatChanged         String?                @db.Text
+  /// A contest or conflict that only an admin can settle.
+  needsAdminVerdict   Boolean                @default(false)
+  contestResolvedById String?
+  contestResolvedBy   User?                  @relation("EscalationContestResolver", fields: [contestResolvedById], references: [id], onDelete: SetNull)
+  contestResolvedAt   DateTime?
+
+  verdicts EscalationVerdictEntry[]
+
+  @@index([ticketId])
+  @@index([requestedById, createdAt])
+  @@index([state])
+}
+
+/// One judgement on an escalation request. The credibility score weighs these entries, so a later outcome or contest
+/// adds an entry instead of rewriting the first verdict.
+model EscalationVerdictEntry {
+  id        String            @id @default(cuid())
+  requestId String
+  request   EscalationRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  verdict   EscalationVerdict
+  source    VerdictSource
+  weight    Float             @default(1)
+  byId      String?
+  by        User?             @relation("EscalationVerdictBy", fields: [byId], references: [id], onDelete: SetNull)
+  note      String?           @db.Text
+  createdAt DateTime          @default(now())
+
+  @@index([requestId, createdAt])
+}
+
+enum UnavailabilityKind {
+  LEAVE
+  PROJECT
+}
+
+/// A period an engineer is away and can't be assigned tickets: from startDate to endDate, both days included (Brussels days).
+model Unavailability {
+  id        String             @id @default(cuid())
+  userId    String
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      UnavailabilityKind
+  startDate DateTime           @db.Date
+  endDate   DateTime           @db.Date
+  note      String?
+  createdAt DateTime           @default(now())
+
+  @@index([userId, endDate])
 }

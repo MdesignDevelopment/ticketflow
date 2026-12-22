@@ -1,51 +1,99 @@
 import { prisma } from '@/lib/prisma'
 import { Prisma } from '@prisma/client'
 import { auth } from '@/lib/auth'
-import Link from 'next/link'
-import { formatDate } from '@/lib/utils'
 import { Suspense } from 'react'
+import { redirect } from 'next/navigation'
+import { Alert } from '@mdesign-solutions/ui'
+import PageHeader from '@/components/ui/PageHeader'
+import NewTicketButton from '@/components/tickets/NewTicketButton'
+import { TICKET_STATUS_OPTIONS, URGENCY_OPTIONS } from '@/components/ui/TicketPills'
+import { getDashboardSettings } from '@/lib/dashboard-settings.server'
+import { reopenUntilIso } from '@/lib/reopen-window'
 import TicketsFilterSaver from './TicketsFilterSaver'
-import QuickStatusEdit from './QuickStatusEdit'
+import TicketsToolbar, { type FilterField } from './TicketsToolbar'
+import TicketsTable, { type TicketRow } from './TicketsTable'
+import CorrectionFilters, { type CorrectionFilter } from './CorrectionFilters'
+import TicketsViewBar from './TicketsViewBar'
+import HistoryView, { getHistoryData } from './history/HistoryView'
+import ArchiveTable from './archive/ArchiveTable'
+import { getArchiveData } from './archive/getArchiveData'
+import DailyOpsTab from './daily/DailyOpsTab'
+import { getDailyOpsData } from './daily/getDailyOpsData'
+import { withAway } from '@/lib/availability.server'
 
-const STATUS_STYLES: Record<string, string> = {
-  DONE:             'bg-emerald-50 text-emerald-700 ring-emerald-200',
-  DONE_BY_L2:       'bg-emerald-50 text-emerald-700 ring-emerald-200',
-  ESCALATED_TO_L2:  'bg-amber-50 text-amber-700 ring-amber-200',
-  IN_PROGRESS:      'bg-blue-50 text-blue-600 ring-blue-200',
-  ON_HOLD:          'bg-slate-100 text-slate-500 ring-transparent',
-  NOT_YET_STARTED:  'bg-neutral-100 text-neutral-500 ring-transparent',
-}
-
-const URGENCY_STYLES: Record<string, string> = {
-  HIGH:          'bg-red-50 text-red-600 ring-red-200',
-  MEDIUM:        'bg-amber-50 text-amber-700 ring-amber-200',
-  LOW:           'bg-slate-100 text-slate-500 ring-transparent',
-  NOT_SPECIFIED: 'bg-neutral-100 text-neutral-500 ring-transparent',
-}
-
-function Badge({ label, className }: { label: string; className: string }) {
-  return (
-    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ring-1 ring-inset ${className}`}>
-      {label.replace(/_/g, ' ')}
-    </span>
-  )
-}
+/** 'a,b' -> ['a','b'] (a multi-value filter param). */
+const list = (v?: string) => (v ?? '').split(',').map(s => s.trim()).filter(Boolean)
 
 export default async function TicketsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; status?: string; partner?: string; urgency?: string; canUserSolve?: string; engineerFilter?: string; subcontractor?: string; partnerUnknown?: string; invalidCombo?: string; mine?: string; sort?: string; dir?: string; page?: string }>
+  searchParams: Promise<{ view?: string; from?: string; to?: string; engineer?: string; q?: string; status?: string; partner?: string; urgency?: string; canUserSolve?: string; engineerFilter?: string; subcontractor?: string; popZone?: string; startDate?: string; partnerUnknown?: string; invalidCombo?: string; mine?: string; ids?: string; sort?: string; dir?: string; page?: string }>
 }) {
   const params = await searchParams
   const session = await auth()
   const engineerId = (session?.user as any)?.id
   const userRole = (session?.user as any)?.role
   const isAdmin = userRole === 'ADMIN'
+  const active = params.view === 'history' || params.view === 'archive' ? params.view
+    : params.view === 'daily' && isAdmin ? 'daily' : 'tickets'
+
+  // Daily operations (admins only, first tab): what needs action today and who has room.
+  if (active === 'daily') {
+    const data = await getDailyOpsData().catch(err => { console.error('Daily operations failed to load', err); return null })
+    return (
+      <div className="tf-page">
+        <PageHeader
+          title="Tickets"
+          description="What needs action today, and who has room for the next ticket."
+          actions={<NewTicketButton variant="primary" iconStart="plus">New ticket</NewTicketButton>}
+        />
+        <TicketsViewBar active="daily" isAdmin>
+          {data
+            ? <DailyOpsTab data={data} />
+            : (
+              <Alert tone="danger" title="Daily operations could not be loaded">
+                The data didn&apos;t load. The other tabs still work. Reload the page to try again.
+              </Alert>
+            )}
+        </TicketsViewBar>
+      </div>
+    )
+  }
+
+  if (active === 'archive') {
+    const rows = await getArchiveData()
+    return (
+      <div className="tf-page">
+        <PageHeader
+          title="Tickets"
+          description={`${rows.length} archived ticket${rows.length !== 1 ? 's' : ''}. Restore a ticket to return it to the active list, or permanently delete it (admin only).`}
+          actions={<NewTicketButton variant="primary" iconStart="plus">New ticket</NewTicketButton>}
+        />
+        <TicketsViewBar active="archive" isAdmin={isAdmin}>
+          <ArchiveTable rows={rows} isAdmin={isAdmin} />
+        </TicketsViewBar>
+      </div>
+    )
+  }
+
+  if (active === 'history') {
+    if (userRole !== 'ADMIN' && userRole !== 'ENGINEER') redirect('/dashboard')
+    const data = await getHistoryData(params, isAdmin)
+    return (
+      <div className="tf-page">
+        <PageHeader
+          title="Tickets"
+          description={`${data.total} change${data.total !== 1 ? 's' : ''}${data.hasFilter ? ' match the filters' : ' made to tickets'}`}
+          actions={<NewTicketButton variant="primary" iconStart="plus">New ticket</NewTicketButton>}
+        />
+        <TicketsViewBar active="history" isAdmin={isAdmin}>
+          <HistoryView data={data} params={params} isAdmin={isAdmin} />
+        </TicketsViewBar>
+      </div>
+    )
+  }
 
   // If engineer and no engineerFilter set, default to their own tickets
-  const hasAnyFilter = !!(params.q || params.status || params.partner || params.urgency ||
-    params.canUserSolve || params.engineerFilter ||
-    params.subcontractor || params.partnerUnknown || params.invalidCombo || params.sort)
   // 'all' = explicit "show all engineers"; undefined/absent = default to own for engineers
   const effectiveEngineerId = params.engineerFilter === 'all'
     ? undefined
@@ -70,13 +118,47 @@ export default async function TicketsPage({
       { popZone: { contains: params.q, mode: 'insensitive' } },
     ]
   }
-  if (params.status) where.status = params.status
-  if (params.partner) where.designPartner = params.partner
-  if (params.urgency) where.urgency = params.urgency
-  if (params.canUserSolve) where.canUserSolve = params.canUserSolve
-  if (effectiveEngineerId) where.engineerId = effectiveEngineerId
-  if (params.subcontractor) where.subcontractor = params.subcontractor
-  if (params.partnerUnknown) where.OR = [{ designPartner: 'Unknown' }, { subcontractor: 'Unknown' }]
+  // ids=a,b,c (max 300, alphanumeric): a drill-down list. Ignored when malformed.
+  const idList = list(params.ids)
+  const idsFilter = idList.length > 0 && idList.length <= 300 && idList.every(i => /^[a-z0-9]+$/i.test(i)) ? idList : undefined
+  if (idsFilter) where.id = { in: idsFilter }
+  const inList = (v?: string) => { const l = list(v); return l.length ? { in: l } : undefined }
+  const statusIn = inList(params.status); if (statusIn) where.status = statusIn
+  const partnerIn = inList(params.partner); if (partnerIn) where.designPartner = partnerIn
+  const urgencyIn = inList(params.urgency); if (urgencyIn) where.urgency = urgencyIn
+  const solveIn = inList(params.canUserSolve); if (solveIn) where.canUserSolve = solveIn
+  const subcontractorIn = inList(params.subcontractor); if (subcontractorIn) where.subcontractor = subcontractorIn
+  // Under AND so these combine with the search's where.OR instead of replacing it.
+  const and: Prisma.TicketWhereInput[] = []
+  // An engineer's tickets are the ones they own and the ones they help on as a co-engineer.
+  const engineerIn = inList(effectiveEngineerId)
+  if (engineerIn) and.push({ OR: [{ engineerId: engineerIn }, { coEngineers: { some: { id: engineerIn } } }] })
+  if (params.partnerUnknown) and.push({ OR: [{ designPartner: 'Unknown' }, { subcontractor: 'Unknown' }] })
+  // startDate=<from>,<to> (each yyyy-mm-dd or empty). Stored as UTC midnight; `to` is inclusive.
+  const [fromRaw, toRaw] = (params.startDate ?? '').split(',')
+  const ymd = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v.trim()) && !Number.isNaN(Date.parse(v.trim() + 'T00:00:00Z')) ? v.trim() : undefined)
+  const fromYmd = ymd(fromRaw)
+  const toYmdStr = ymd(toRaw)
+  if (fromYmd || toYmdStr) {
+    const dayAfter = toYmdStr ? new Date(new Date(toYmdStr + 'T00:00:00Z').getTime() + 86400000) : undefined
+    where.startDate = {
+      ...(fromYmd ? { gte: new Date(fromYmd + 'T00:00:00Z') } : {}),
+      ...(dayAfter ? { lt: dayAfter } : {}),
+    }
+  }
+  // popZone is stored as "A, B, C": match whole zone names only ("Z1" must not match "Z14").
+  const zones = list(params.popZone)
+  if (zones.length) {
+    and.push({
+      OR: zones.flatMap(z => [
+        { popZone: z },
+        { popZone: { startsWith: `${z}, ` } },
+        { popZone: { endsWith: `, ${z}` } },
+        { popZone: { contains: `, ${z}, ` } },
+      ]),
+    })
+  }
+  if (and.length) where.AND = and
 
   const INVALID_COMBO_CONDITION = Prisma.sql`
     LOWER(subcontractor) IN ('unit-t','jacops','equans','cas-vos','ptm','zte','denys','apk','constructel','fyber49','besix','hubicon','a-net','circet')
@@ -108,24 +190,35 @@ export default async function TicketsPage({
       ${engineerScope}
       AND ${INVALID_COMBO_CONDITION}
     `
-    where.id = { in: invalidIds.length > 0 ? invalidIds.map(r => r.id) : [''] }
+    const invalidSet = invalidIds.map(r => r.id)
+    const allowed = idsFilter ? invalidSet.filter(i => idsFilter.includes(i)) : invalidSet
+    where.id = { in: allowed.length > 0 ? allowed : [''] }
   }
 
-  const [tickets, total, partners, issueTopics, engineers, subcontractors, canFixUnknown, partnerUnknown, invalidComboCountRaw] = await Promise.all([
+  const [tickets, total, partners, issueTopics, engineers, subcontractors, assignableUsers, partnerList, popZoneList, canFixUnknown, partnerUnknown, invalidComboCountRaw] = await Promise.all([
     prisma.ticket.findMany({
       where,
-      include: { engineer: { select: { name: true } } },
-      orderBy: params.sort === 'ticketNumber'
-        ? { ticketNumber: (params.dir === 'asc' ? 'asc' : 'desc') }
-        : { startDate: (params.dir === 'asc' ? 'asc' : 'desc') },
+      include: { engineer: { select: { name: true } }, coEngineers: { select: { name: true }, orderBy: { name: 'asc' } } },
+      orderBy: (() => {
+        const dir = params.dir === 'asc' ? 'asc' as const : 'desc' as const
+        // Enums sort in declared order (urgency NOT_SPECIFIED→HIGH, status workflow order);
+        // newest start date breaks ties so pages stay stable.
+        if (params.sort === 'ticketNumber') return [{ ticketNumber: dir }]
+        if (params.sort === 'urgency') return [{ urgency: dir }, { startDate: 'desc' as const }, { id: 'asc' as const }]
+        if (params.sort === 'status') return [{ status: dir }, { startDate: 'desc' as const }, { id: 'asc' as const }]
+        return [{ startDate: dir }, { id: 'asc' as const }]
+      })(),
       skip,
       take: perPage,
     }),
     prisma.ticket.count({ where }),
-    prisma.ticket.groupBy({ by: ['designPartner'], _count: true, orderBy: { _count: { designPartner: 'desc' } }, take: 30 }),
+    prisma.ticket.groupBy({ by: ['designPartner'], _count: true, orderBy: { _count: { designPartner: 'desc' } } }),
     prisma.issueTopic.findMany({ orderBy: { name: 'asc' }, select: { name: true } }),
     prisma.user.findMany({ where: { active: true, role: 'ENGINEER' }, orderBy: { name: 'asc' }, select: { id: true, name: true } }),
     prisma.ticket.groupBy({ by: ['subcontractor'], where: { isValidTicket: true, archivedAt: null, subcontractor: { not: '' } }, _count: true, orderBy: { _count: { subcontractor: 'desc' } } }),
+    prisma.user.findMany({ where: { active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true } }),
+    prisma.partner.findMany({ orderBy: { name: 'asc' }, select: { name: true } }),
+    prisma.popZone.findMany({ orderBy: { name: 'asc' }, select: { name: true } }),
     prisma.ticket.count({ where: { ...myBase, canUserSolve: 'UNKNOWN' } }),
     prisma.ticket.count({ where: { ...myBase, OR: [{ designPartner: 'Unknown' }, { subcontractor: 'Unknown' }] } }),
     prisma.$queryRaw<{ count: bigint }[]>`
@@ -139,226 +232,115 @@ export default async function TicketsPage({
   const invalidComboCount = Number(invalidComboCountRaw[0]?.count ?? 0)
   const totalPages = Math.ceil(total / perPage)
 
+  // Plain string params for the client table (sort and page links keep every non-empty param).
+  const urlParams = Object.fromEntries(
+    Object.entries(params).filter(([, v]) => typeof v === 'string' && v),
+  ) as Record<string, string>
+
+  const filterFields: FilterField[] = [
+    { key: 'status', label: 'Status', options: TICKET_STATUS_OPTIONS },
+    { key: 'partner', label: 'Partner', options: partners.map(p => ({ value: p.designPartner, label: p.designPartner })).sort((a, b) => a.label.localeCompare(b.label)) },
+    { key: 'subcontractor', label: 'Subcontractor', options: subcontractors.map(s => ({ value: s.subcontractor, label: s.subcontractor })).sort((a, b) => a.label.localeCompare(b.label)) },
+    { key: 'popZone', label: 'Pop zone', options: popZoneList.map(z => ({ value: z.name, label: z.name })) },
+    { key: 'urgency', label: 'Urgency', options: URGENCY_OPTIONS.filter(u => u.value !== 'NOT_SPECIFIED') },
+    {
+      key: 'canUserSolve', label: 'Can user solve',
+      options: [{ value: 'YES', label: 'Yes' }, { value: 'NO', label: 'No' }, { value: 'PARTIALLY', label: 'Partially' }, { value: 'UNKNOWN', label: 'Unknown' }],
+    },
+    { key: 'engineerFilter', label: 'Engineer', options: engineers.map(e => ({ value: e.id, label: e.name })) },
+    { key: 'startDate', label: 'Start date', type: 'dateRange', options: [] },
+  ]
+
+  // "Clear all" target (same as the toolbar's): admins see everything, engineers their own tickets.
+  const keepSort = new URLSearchParams(Object.fromEntries(
+    Object.entries({ sort: params.sort, dir: params.dir, ...(!isAdmin ? { engineerFilter: engineerId } : {}) }).filter(([, v]) => v),
+  ) as Record<string, string>).toString()
+  const clearHref = keepSort ? `/tickets?${keepSort}` : '/tickets'
+  const isFiltered = !!(params.q || params.status || params.partner || params.subcontractor || params.urgency || params.popZone || params.startDate ||
+    params.canUserSolve || params.partnerUnknown || params.invalidCombo || idsFilter ||
+    (isAdmin ? effectiveEngineerId : effectiveEngineerId !== engineerId))
+
+  const { reopenWindowDays } = await getDashboardSettings()
+  const now = new Date()
+  const rows: TicketRow[] = tickets.map(t => ({
+    id: t.id,
+    ticketNumber: t.ticketNumber,
+    description: t.description ?? null,
+    engineerId: t.engineerId,
+    engineerName: t.engineer.name,
+    coEngineers: t.coEngineers,
+    helpRequested: !!t.helpRequestedAt,
+    designPartner: t.designPartner,
+    subcontractor: t.subcontractor,
+    popZone: t.popZone,
+    status: t.status,
+    urgency: t.urgency,
+    canUserSolve: t.canUserSolve,
+    startDateIso: t.startDate.toISOString().slice(0, 10),
+    issueTopic: t.issueTopic ?? null,
+    actualEnd: t.actualEnd ? t.actualEnd.toISOString() : null,
+    documentationStatus: t.documentationStatus,
+    onHoldReason: t.onHoldReason ?? null,
+    escalationReason: t.escalationReason ?? null,
+    reopenCount: t.reopenCount,
+    reopenUntil: reopenUntilIso(t, now, reopenWindowDays),
+  }))
+
+  const correctionFilters: CorrectionFilter[] = []
+  if (canFixUnknown > 0) correctionFilters.push({
+    label: `Can fix: Unknown (${canFixUnknown.toLocaleString()})`,
+    href: '/tickets?canUserSolve=UNKNOWN&mine=1',
+    active: params.canUserSolve === 'UNKNOWN' && params.mine === '1',
+  })
+  if (partnerUnknown > 0) correctionFilters.push({
+    label: `Partner / Subcontractor: Unknown (${partnerUnknown.toLocaleString()})`,
+    href: '/tickets?partnerUnknown=1&mine=1',
+    active: params.partnerUnknown === '1' && params.mine === '1',
+  })
+  if (invalidComboCount > 0) correctionFilters.push({
+    label: `Invalid subco/partner combo (${invalidComboCount.toLocaleString()})`,
+    href: '/tickets?invalidCombo=1&mine=1',
+    active: params.invalidCombo === '1' && params.mine === '1',
+  })
+
   return (
-    <div className="p-8 max-w-full">
-      {/* Header */}
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="text-2xl font-semibold" style={{ color: 'var(--foreground)' }}>Tickets</h1>
-          <p className="text-sm mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
-            {total.toLocaleString()} tickets total
-          </p>
-        </div>
-        <Link href="/tickets/new"
-          className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium"
-          style={{ background: 'var(--primary)', color: '#fff' }}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-            <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
-          </svg>
-          New ticket
-        </Link>
-      </div>
+    <div className="tf-page">
+      <PageHeader
+        title="Tickets"
+        description={`${total.toLocaleString()} tickets total`}
+        actions={<NewTicketButton variant="primary" iconStart="plus">New ticket</NewTicketButton>}
+      />
 
-      {/* Data quality quick-filters */}
-      {(canFixUnknown > 0 || partnerUnknown > 0 || invalidComboCount > 0) && (
-        <div className="mb-4 p-3 rounded-lg flex flex-wrap gap-2 items-center" style={{ background: '#fef3c7', border: '1px solid #fde68a' }}>
-          <span className="text-xs mr-1" style={{ color: '#92400e', fontWeight: 700 }}>Needs correction:</span>
-          {canFixUnknown > 0 && (
-            <Link href="/tickets?canUserSolve=UNKNOWN&mine=1" className="px-3 py-1 rounded-full text-xs font-semibold"
-              style={{ background: params.canUserSolve === 'UNKNOWN' && params.mine === '1' ? '#d97706' : '#fff', color: params.canUserSolve === 'UNKNOWN' && params.mine === '1' ? '#fff' : '#92400e', border: '1px solid #f59e0b', textDecoration: 'none' }}>
-              Can fix: Unknown ({canFixUnknown.toLocaleString()})
-            </Link>
-          )}
-          {partnerUnknown > 0 && (
-            <Link href="/tickets?partnerUnknown=1&mine=1" className="px-3 py-1 rounded-full text-xs font-semibold"
-              style={{ background: params.partnerUnknown === '1' && params.mine === '1' ? '#d97706' : '#fff', color: params.partnerUnknown === '1' && params.mine === '1' ? '#fff' : '#92400e', border: '1px solid #f59e0b', textDecoration: 'none' }}>
-              Partner / Subcontractor: Unknown ({partnerUnknown.toLocaleString()})
-            </Link>
-          )}
-          {invalidComboCount > 0 && (
-            <Link href="/tickets?invalidCombo=1&mine=1" className="px-3 py-1 rounded-full text-xs font-semibold"
-              style={{ background: params.invalidCombo === '1' && params.mine === '1' ? '#d97706' : '#fff', color: params.invalidCombo === '1' && params.mine === '1' ? '#fff' : '#92400e', border: '1px solid #f59e0b', textDecoration: 'none' }}>
-              Invalid subco/partner combo ({invalidComboCount.toLocaleString()})
-            </Link>
-          )}
-        </div>
-      )}
-
-      {/* Filters */}
-      <form key={[params.q, params.status, params.partner, params.urgency, params.canUserSolve, params.engineerFilter, params.subcontractor, params.partnerUnknown, params.sort, params.dir].join('|')} method="GET" className="mb-5 flex flex-col gap-2">
-        {/* Row 1 — search + actions */}
-        <div className="flex items-center gap-3">
-          <div className="relative flex-1 max-w-xs">
-            <svg className="absolute left-3 top-1/2 -translate-y-1/2" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: 'var(--muted-foreground)' }}>
-              <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
-            <input name="q" defaultValue={params.q} placeholder="Search by ticket ID or pop zone…"
-              className="w-full pl-9 pr-3 py-2 rounded-lg text-sm outline-none"
-              style={{ background: 'var(--card)', border: '1px solid var(--border)', color: 'var(--foreground)' }} />
-          </div>
-          <button type="submit" className="px-4 py-2 rounded-lg text-sm font-medium"
-            style={{ background: 'var(--primary)', color: '#fff' }}>
-            Filter
-          </button>
-          {hasAnyFilter && (
-            <Link href={isAdmin ? '/tickets' : `/tickets?engineerFilter=${engineerId}`}
-              className="px-3 py-2 rounded-lg text-sm" style={{ color: 'var(--muted-foreground)' }}>
-              Clear
-            </Link>
-          )}
-        </div>
-        {/* Row 2 — dropdowns */}
-        <div className="flex flex-wrap items-center gap-2">
-          <select name="status" defaultValue={params.status ?? ''}
-            className="px-3 py-2 rounded-lg text-sm outline-none"
-            style={{ background: 'var(--card)', border: '1px solid var(--border)', color: 'var(--foreground)', colorScheme: 'light' }}>
-            <option value="">All statuses</option>
-            {['NOT_YET_STARTED','IN_PROGRESS','ON_HOLD','DONE','DONE_BY_L2','ESCALATED_TO_L2'].map(s => (
-              <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>
-            ))}
-          </select>
-          {/* Partner + Subcontractor grouped */}
-          <select name="partner" defaultValue={params.partner ?? ''}
-            className="px-3 py-2 rounded-lg text-sm outline-none"
-            style={{ background: 'var(--card)', border: '1px solid var(--border)', color: 'var(--foreground)', colorScheme: 'light', borderRight: 'none', borderRadius: '8px 0 0 8px' }}>
-            <option value="">All partners</option>
-            {partners.map(p => <option key={p.designPartner} value={p.designPartner}>{p.designPartner}</option>)}
-          </select>
-          <select name="subcontractor" defaultValue={params.subcontractor ?? ''}
-            className="px-3 py-2 rounded-lg text-sm outline-none"
-            style={{ background: 'var(--card)', border: '1px solid var(--border)', color: 'var(--foreground)', colorScheme: 'light', borderRadius: '0 8px 8px 0' }}>
-            <option value="">All subcontractors</option>
-            {subcontractors.map(s => <option key={s.subcontractor} value={s.subcontractor}>{s.subcontractor}</option>)}
-          </select>
-          <select name="urgency" defaultValue={params.urgency ?? ''}
-            className="px-3 py-2 rounded-lg text-sm outline-none"
-            style={{ background: 'var(--card)', border: '1px solid var(--border)', color: 'var(--foreground)', colorScheme: 'light' }}>
-            <option value="">All urgencies</option>
-            <option value="HIGH">High</option>
-            <option value="MEDIUM">Medium</option>
-            <option value="LOW">Low</option>
-          </select>
-          <select name="canUserSolve" defaultValue={params.canUserSolve ?? ''}
-            className="px-3 py-2 rounded-lg text-sm outline-none"
-            style={{ background: 'var(--card)', border: '1px solid var(--border)', color: 'var(--foreground)', colorScheme: 'light' }}>
-            <option value="">Can user solve (all)</option>
-            <option value="YES">Yes</option>
-            <option value="NO">No</option>
-          </select>
-          <select name="engineerFilter" defaultValue={effectiveEngineerId ?? ''}
-            className="px-3 py-2 rounded-lg text-sm outline-none"
-            style={{ background: 'var(--card)', border: '1px solid var(--border)', color: 'var(--foreground)', colorScheme: 'light' }}>
-            <option value="all">All engineers</option>
-            {engineers.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
-          </select>
-        </div>
-      </form>
-
-      {/* Table */}
-      <div className="rounded-xl overflow-hidden" style={{ border: '1px solid var(--border)', background: 'var(--card)' }}>
-        <table className="w-full text-sm">
-          <thead>
-            <tr style={{ borderBottom: '1px solid var(--border)' }}>
-              {[
-                { label: 'Ticket', key: 'ticketNumber' },
-                { label: 'Engineer', key: null },
-                { label: 'Partner', key: null },
-                { label: 'Pop Zone', key: null },
-                { label: 'Status', key: null },
-                { label: 'Urgency', key: null },
-                { label: 'Start Date', key: 'startDate' },
-                { label: '', key: null },
-              ].map(({ label, key }) => {
-                const isActive = (params.sort ?? 'startDate') === (key ?? '')
-                const nextDir = isActive && params.dir !== 'asc' ? 'asc' : 'desc'
-                const arrow = isActive ? (params.dir === 'asc' ? ' ↑' : ' ↓') : ''
-                return (
-                  <th key={label} className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider"
-                    style={{ color: isActive ? 'var(--primary)' : 'var(--muted-foreground)', background: 'var(--muted)', whiteSpace: 'nowrap', cursor: key ? 'pointer' : 'default' }}>
-                    {key ? (
-                      <Link href={`/tickets?${new URLSearchParams({ ...Object.fromEntries(Object.entries(params).filter(([,v]) => v) as [string,string][]), sort: key, dir: nextDir, page: '1' })}`}
-                        style={{ textDecoration: 'none', color: 'inherit' }}>
-                        {label}{arrow}
-                      </Link>
-                    ) : label}
-                  </th>
-                )
-              })}
-            </tr>
-          </thead>
-          <tbody>
-            {tickets.map((t, i) => (
-              <tr key={t.id}
-                style={{ borderBottom: i < tickets.length - 1 ? '1px solid var(--border)' : undefined }}
-                className="hover:bg-[#fafafa] transition-colors">
-                <td className="px-4 py-3">
-                  <Link href={`/tickets/${t.id}`} className="font-medium hover:underline"
-                    style={{ color: 'var(--primary)' }}>
-                    {t.ticketNumber}
-                  </Link>
-                  {t.description && <p className="text-xs mt-0.5 truncate max-w-[180px]" style={{ color: 'var(--muted-foreground)' }}>{t.description}</p>}
-                </td>
-                <td className="px-4 py-3" style={{ color: 'var(--foreground)' }}>{t.engineer.name}</td>
-                <td className="px-4 py-3" style={{ color: 'var(--foreground)' }}>{t.designPartner}</td>
-                <td className="px-4 py-3">
-                  {t.popZone ? (
-                    <span className="text-xs px-2 py-0.5 rounded-md"
-                      style={{ background: 'var(--accent-bg)', color: 'var(--accent-fg)' }}>
-                      {t.popZone}
-                    </span>
-                  ) : <span style={{ color: 'var(--muted-foreground)' }}>—</span>}
-                </td>
-                <td className="px-4 py-3">
-                  <Badge label={t.status} className={STATUS_STYLES[t.status] ?? STATUS_STYLES.NOT_YET_STARTED} />
-                </td>
-                <td className="px-4 py-3">
-                  <Badge label={t.urgency} className={URGENCY_STYLES[t.urgency] ?? URGENCY_STYLES.NOT_SPECIFIED} />
-                </td>
-                <td className="px-4 py-3 whitespace-nowrap" style={{ color: 'var(--muted-foreground)' }}>
-                  {formatDate(t.startDate)}
-                </td>
-                <td className="px-4 py-3">
-                  <QuickStatusEdit
-                    ticket={{ id: t.id, ticketNumber: t.ticketNumber, status: t.status, issueTopic: t.issueTopic ?? null, actualEnd: t.actualEnd ?? null, documentationStatus: t.documentationStatus, description: t.description ?? null }}
-                    issueTopics={issueTopics.map(i => i.name)}
-                  />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-
-        {tickets.length === 0 && (
-          <div className="py-16 text-center" style={{ color: 'var(--muted-foreground)' }}>
-            No tickets found.
-          </div>
+      <TicketsViewBar active="tickets" isAdmin={isAdmin}>
+        {/* Data quality quick-filters */}
+        {correctionFilters.length > 0 && (
+          <Alert tone="warning" title="Needs correction" className="tf-correction-alert">
+            <CorrectionFilters filters={correctionFilters} />
+          </Alert>
         )}
-      </div>
 
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between mt-4">
-          <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
-            Page {page} of {totalPages}
-          </p>
-          <div className="flex gap-2">
-            {page > 1 && (
-              <Link href={`/tickets?${new URLSearchParams(Object.fromEntries(Object.entries({ ...params, page: String(page - 1) }).filter(([,v]) => v) as [string,string][]))}`}
-                className="px-3 py-1.5 rounded-lg text-sm"
-                style={{ border: '1px solid var(--border)', color: 'var(--foreground)' }}>
-                Previous
-              </Link>
-            )}
-            {page < totalPages && (
-              <Link href={`/tickets?${new URLSearchParams(Object.fromEntries(Object.entries({ ...params, page: String(page + 1) }).filter(([,v]) => v) as [string,string][]))}`}
-                className="px-3 py-1.5 rounded-lg text-sm"
-                style={{ background: 'var(--primary)', color: '#fff' }}>
-                Next
-              </Link>
-            )}
-          </div>
-        </div>
-      )}
+        <TicketsToolbar
+          fields={filterFields}
+          params={urlParams}
+          isAdmin={isAdmin}
+          ownEngineerId={engineerId}
+          effectiveEngineerId={effectiveEngineerId}
+        />
+
+        <TicketsTable
+          rows={rows}
+          issueTopics={issueTopics.map(i => i.name)}
+          engineers={await withAway(assignableUsers, engineerId)}
+          partners={partnerList.map(p => p.name)}
+          popZones={popZoneList.map(z => z.name)}
+          clearHref={isFiltered ? clearHref : undefined}
+          params={urlParams}
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          perPage={perPage}
+        />
+      </TicketsViewBar>
 
       <Suspense fallback={null}>
         <TicketsFilterSaver isAdmin={isAdmin} engineerId={engineerId} />

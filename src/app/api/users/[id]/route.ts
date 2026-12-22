@@ -19,8 +19,25 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 
   if ('name' in body && body.name?.trim()) data.name = body.name.trim()
   if ('email' in body && body.email?.trim()) data.email = body.email.toLowerCase().trim()
-  if ('role' in body) data.role = body.role
+  if ('role' in body) {
+    data.role = body.role
+    // Only engineers review L2 requests: any other role loses the permission.
+    if (body.role !== 'ENGINEER') data.canReviewEscalations = false
+  }
   if ('active' in body) data.active = Boolean(body.active)
+  if ('canReviewEscalations' in body) {
+    if (typeof body.canReviewEscalations !== 'boolean') {
+      return NextResponse.json({ error: 'canReviewEscalations must be a boolean' }, { status: 400 })
+    }
+    if (body.canReviewEscalations) {
+      const target = await prisma.user.findUnique({ where: { id }, select: { role: true } })
+      const role = 'role' in body ? body.role : target?.role
+      if (target && role !== 'ENGINEER') {
+        return NextResponse.json({ error: 'Only engineers can review L2 requests.' }, { status: 400 })
+      }
+    }
+    data.canReviewEscalations = body.canReviewEscalations
+  }
   if ('engineerPrefix' in body) {
     data.engineerPrefix = body.engineerPrefix != null ? Number(body.engineerPrefix) : null
   }
@@ -67,6 +84,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         role: true,
         engineerPrefix: true,
         active: true,
+        canReviewEscalations: true,
         updatedAt: true,
       },
     })

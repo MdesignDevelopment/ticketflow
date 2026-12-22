@@ -1,37 +1,32 @@
+import { Skeleton, SkeletonGroup } from '@mdesign-solutions/ui'
+
 export default function PartnerDetailLoading() {
   return (
-    <div style={{ padding: 32, maxWidth: 1200, margin: '0 auto' }}>
-      <div className="skeleton" style={{ width: 100, height: 13, marginBottom: 12 }} />
-      <div className="skeleton" style={{ width: 220, height: 30, marginBottom: 32 }} />
+    <SkeletonGroup loading label="Loading partner report" className="tf-page">
+      {/* Header */}
+      <div className="flex flex-col gap-2">
+        <Skeleton variant="block" width={140} height={16} />
+        <Skeleton variant="block" width={100} height={14} />
+        <Skeleton variant="block" width={240} height={30} />
+      </div>
 
       {/* KPI row */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 12, marginBottom: 32 }}>
-        {Array.from({ length: 5 }).map((_, i) => (
-          <div key={i} style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 12, padding: '20px 22px' }}>
-            <div className="skeleton" style={{ width: 80, height: 11, marginBottom: 10 }} />
-            <div className="skeleton" style={{ width: 60, height: 30 }} />
-          </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <Skeleton key={i} variant="card" lines={1} />
         ))}
       </div>
 
       {/* Charts */}
-      {Array.from({ length: 3 }).map((_, i) => (
-        <div key={i} style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 12, padding: 20, marginBottom: 16 }}>
-          <div className="skeleton" style={{ width: 180, height: 13, marginBottom: 16 }} />
-          <div className="skeleton" style={{ width: '100%', height: 200, borderRadius: 8 }} />
-        </div>
-      ))}
+      <Skeleton variant="block" height={280} />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Skeleton variant="block" height={260} />
+        <Skeleton variant="block" height={260} />
+      </div>
+      <Skeleton variant="block" height={260} />
 
       {/* Ticket table */}
-      <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 12, overflow: 'hidden', marginTop: 24 }}>
-        {Array.from({ length: 8 }).map((_, i) => (
-          <div key={i} style={{ display: 'flex', gap: 16, padding: '12px 14px', borderBottom: i < 7 ? '1px solid var(--border)' : 'none' }}>
-            {[70, 80, 140, 90, 70, 50].map((w, j) => (
-              <div key={j} className="skeleton" style={{ width: w, height: 14, flexShrink: 0 }} />
-            ))}
-          </div>
-        ))}
-      </div>
-    </div>
+      <Skeleton variant="block" height={400} />
+    </SkeletonGroup>
   )
 }

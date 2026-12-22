@@ -19,6 +19,7 @@ export async function GET(_req: NextRequest) {
       role: true,
       engineerPrefix: true,
       active: true,
+      canReviewEscalations: true,
       createdAt: true,
       updatedAt: true,
     },
