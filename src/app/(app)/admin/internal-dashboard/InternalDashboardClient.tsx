@@ -14,9 +14,12 @@ import { headLine as partnersHeadLine } from './partners/findings'
 import EscalationsView, { EscalationsHead } from './escalations/EscalationsView'
 import EngineersView, { EngineersLoading } from './engineers/EngineersView'
 import { headLine } from './engineers/findings'
+import QualityView, { QualityHead } from './quality/QualityView'
 import ReportHead from './ReportHead'
 
-const TABS = ['General', 'Performance', 'Escalations', 'Partners', 'Engineers']
+const TABS = ['General', 'Performance', 'Escalations', 'Escalation quality', 'Partners', 'Engineers']
+/** Tabs EXTERN_PLUS does not see: engineer figures and escalation credibility are ADMIN only. */
+const ADMIN_ONLY_TABS = ['Escalation quality', 'Engineers']
 const TABS_ID = 'internal-dashboard'
 
 interface Props {
@@ -25,9 +28,7 @@ interface Props {
 
 // ─── Main component ───────────────────────────────────────────────────────────
 export default function InternalDashboardClient({ role }: Props) {
-  const visibleTabs = role === 'EXTERN_PLUS'
-    ? TABS.filter(t => t !== 'Engineers')
-    : TABS
+  const visibleTabs = role === 'ADMIN' ? TABS : TABS.filter(t => !ADMIN_ONLY_TABS.includes(t))
   const [activeTab, setActiveTab] = useState('General')
 
   // ── Performance tab state ──────────────────────────────────────────────────
@@ -83,6 +84,18 @@ export default function InternalDashboardClient({ role }: Props) {
     const { from, to } = getQuickRange(key)
     setEscFrom(from)
     setEscTo(to)
+  }
+
+  // ── Escalation quality tab state (ADMIN only) ──────────────────────────────
+  // The range is computed in a lazy initialiser, not an effect: the tab is never in the server render
+  // (General opens first), so a server/client date difference can't cause a hydration mismatch.
+  const [qlyQuick,   setQlyQuick]   = useState('year')
+  const [qlyRange,   setQlyRange]   = useState(() => getQuickRange('year'))
+  const { from: qlyFrom, to: qlyTo } = qlyRange
+
+  function applyQlyQuick(key: string) {
+    setQlyQuick(key)
+    setQlyRange(getQuickRange(key))
   }
 
   // ── Partners tab state ─────────────────────────────────────────────────────
@@ -186,6 +199,7 @@ export default function InternalDashboardClient({ role }: Props) {
         <ReportHead title="Performance" line={performanceHeadLine(perfData, quickFilter, { from: fromDate, to: toDate })} quick={quickFilter} admin={role === 'ADMIN'} onQuick={applyQuick} />
       )}
       {activeTab === 'Escalations' && <EscalationsHead quick={escQuick} from={escFrom} to={escTo} admin={role === 'ADMIN'} onQuick={applyEscQuick} />}
+      {activeTab === 'Escalation quality' && role === 'ADMIN' && <QualityHead quick={qlyQuick} from={qlyFrom} to={qlyTo} onQuick={applyQlyQuick} />}
       {activeTab === 'Partners' && (
         <ReportHead title="Subcontractors and design partners" line={partnersHeadLine(ptnQuick, { from: ptnFrom, to: ptnTo })} quick={ptnQuick} admin={role === 'ADMIN'} onQuick={applyPtnQuick} />
       )}
@@ -232,6 +246,11 @@ export default function InternalDashboardClient({ role }: Props) {
         {/* ═══ ESCALATIONS ═══ */}
         {activeTab === 'Escalations' && escFrom && escTo && (
           <EscalationsView key={`${escFrom}|${escTo}`} from={escFrom} to={escTo} quick={escQuick} role={role} />
+        )}
+
+        {/* ═══ ESCALATION QUALITY (ADMIN only) ═══ */}
+        {activeTab === 'Escalation quality' && role === 'ADMIN' && qlyFrom && qlyTo && (
+          <QualityView key={`${qlyFrom}|${qlyTo}`} from={qlyFrom} to={qlyTo} quick={qlyQuick} />
         )}
 
         {/* ═══ PARTNERS ═══ */}
