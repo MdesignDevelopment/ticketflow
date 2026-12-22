@@ -21,6 +21,7 @@ type User = {
   role: string
   engineerPrefix: number | null
   active: boolean
+  canReviewEscalations: boolean
 }
 
 type Props = {
@@ -83,6 +84,29 @@ export default function UserActions({ userId, userName, isActive, user }: Props)
     }
   }
 
+  async function handleReviewFlag() {
+    const next = !user.canReviewEscalations
+    setIsToggling(true)
+    try {
+      const res = await fetch(`/api/users/${userId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ canReviewEscalations: next }),
+      })
+      router.refresh()
+      if (res.ok) {
+        toast({ tone: 'success', title: next ? 'L2 review allowed' : 'L2 review stopped', message: userName })
+      } else {
+        const data = await res.json().catch(() => ({}))
+        toast({ tone: 'danger', title: `Could not ${next ? 'allow' : 'stop'} L2 review for ${userName}`, message: data.error })
+      }
+    } catch {
+      toast({ tone: 'danger', title: 'Network error', message: 'The change was not saved. Try again.' })
+    } finally {
+      setIsToggling(false)
+    }
+  }
+
   async function handleEdit(e: React.SyntheticEvent) {
     e.preventDefault()
     setError(null)
@@ -123,6 +147,14 @@ export default function UserActions({ userId, userName, isActive, user }: Props)
         disabled={isToggling}
         items={[
           { id: 'edit', label: 'Edit user', icon: 'pencil', onSelect: openEdit },
+          ...(user.role === 'ADMIN'
+            ? []
+            : [{
+                id: 'review-l2',
+                label: user.canReviewEscalations ? 'Stop L2 review' : 'Allow L2 review',
+                icon: 'shield-check' as const,
+                onSelect: handleReviewFlag,
+              }]),
           isActive
             ? { id: 'deactivate', label: 'Deactivate', icon: 'circle-x', danger: true, onSelect: () => setConfirmOpen(true) }
             : { id: 'activate', label: 'Activate', icon: 'circle-check', onSelect: handleToggle },

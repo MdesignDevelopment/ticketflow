@@ -21,6 +21,12 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   if ('email' in body && body.email?.trim()) data.email = body.email.toLowerCase().trim()
   if ('role' in body) data.role = body.role
   if ('active' in body) data.active = Boolean(body.active)
+  if ('canReviewEscalations' in body) {
+    if (typeof body.canReviewEscalations !== 'boolean') {
+      return NextResponse.json({ error: 'canReviewEscalations must be a boolean' }, { status: 400 })
+    }
+    data.canReviewEscalations = body.canReviewEscalations
+  }
   if ('engineerPrefix' in body) {
     data.engineerPrefix = body.engineerPrefix != null ? Number(body.engineerPrefix) : null
   }
@@ -67,6 +73,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         role: true,
         engineerPrefix: true,
         active: true,
+        canReviewEscalations: true,
         updatedAt: true,
       },
     })

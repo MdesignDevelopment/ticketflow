@@ -19,6 +19,7 @@ export default async function AdminUsersPage() {
       role: true,
       engineerPrefix: true,
       active: true,
+      canReviewEscalations: true,
       createdAt: true,
       _count: { select: { tickets: true } },
     },
@@ -31,6 +32,7 @@ export default async function AdminUsersPage() {
     role: user.role as string,
     engineerPrefix: user.engineerPrefix,
     active: user.active,
+    canReviewEscalations: user.canReviewEscalations,
     ticketCount: user._count.tickets,
     joined: formatDate(user.createdAt),
   }))

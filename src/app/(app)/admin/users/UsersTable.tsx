@@ -11,6 +11,7 @@ export type UserRow = {
   role: string
   engineerPrefix: number | null
   active: boolean
+  canReviewEscalations: boolean
   ticketCount: number
   /** Already formatted on the server. */
   joined: string
@@ -35,7 +36,16 @@ const columns: Array<TableColumn<UserRow>> = [
     ),
   },
   { key: 'email', header: 'Email', render: u => <span style={{ color: 'var(--ink-muted)' }}>{u.email}</span> },
-  { key: 'role', header: 'Role', render: u => <Badge variant={ROLE_BADGE[u.role] ?? 'neutral'}>{roleLabel(u.role)}</Badge> },
+  {
+    key: 'role',
+    header: 'Role',
+    render: u => (
+      <span className="flex items-center gap-2">
+        <Badge variant={ROLE_BADGE[u.role] ?? 'neutral'}>{roleLabel(u.role)}</Badge>
+        {u.canReviewEscalations && u.role !== 'ADMIN' && <Badge variant="outline">Reviews L2</Badge>}
+      </span>
+    ),
+  },
   { key: 'engineerPrefix', header: 'Prefix', mono: true, render: u => u.engineerPrefix ?? '—' },
   { key: 'ticketCount', header: 'Tickets', align: 'end', mono: true },
   {
@@ -54,7 +64,7 @@ const columns: Array<TableColumn<UserRow>> = [
         userId={u.id}
         userName={u.name}
         isActive={u.active}
-        user={{ id: u.id, name: u.name, email: u.email, role: u.role, engineerPrefix: u.engineerPrefix, active: u.active }}
+        user={{ id: u.id, name: u.name, email: u.email, role: u.role, engineerPrefix: u.engineerPrefix, active: u.active, canReviewEscalations: u.canReviewEscalations }}
       />
     ),
   },
