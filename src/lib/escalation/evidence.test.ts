@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { evidenceErrors, evidenceScore, type Evidence, type EvidenceFacts } from './evidence'
+import {
+  BAND_HIGH_MIN, BAND_LOW_BELOW, BAND_MIN_CONFIDENCE, ENGINE_VERSION, EVIDENCE_POINTS, OTHER_CAP, ROUTE_FAST_LANE_MIN, ROUTE_REVIEW_MIN,
+  evidenceErrors, evidenceScore, type Evidence, type EvidenceFacts,
+} from './evidence'
 
 const base: EvidenceFacts = {
   reason: 'NEEDS_L2_RIGHTS',
@@ -13,12 +16,23 @@ const base: EvidenceFacts = {
   helpAsked: false,
 }
 
-describe('evidenceScore', () => {
-  it('Sam example scores 35', () => {
-    expect(evidenceScore(base)).toEqual({ score: 35, parts: ['complete'] })
+describe('engine constants (ENGINE_VERSION 1)', () => {
+  it('are the version 1 values', () => {
+    expect(ENGINE_VERSION).toBe(1)
+    expect(EVIDENCE_POINTS).toEqual({ complete: 35, l1Time: 20, uncommonAtL1: 20, noSolution: 10, helpAsked: 15 })
+    expect(OTHER_CAP).toBe(60)
+    expect([BAND_LOW_BELOW, BAND_HIGH_MIN, BAND_MIN_CONFIDENCE]).toEqual([0.5, 0.75, 0.5])
+    expect([ROUTE_REVIEW_MIN, ROUTE_FAST_LANE_MIN]).toEqual([40, 70])
   })
-  it('strong case scores 70', () => {
-    expect(evidenceScore({ ...base, l1Hours: 3, helpAsked: true }).score).toBe(70)
+})
+
+describe('evidenceScore', () => {
+  it('Sam example scores the complete-evidence points', () => {
+    expect(evidenceScore(base)).toEqual({ score: EVIDENCE_POINTS.complete, parts: ['complete'] })
+  })
+  it('strong case adds L1 time and help', () => {
+    expect(evidenceScore({ ...base, l1Hours: 3, helpAsked: true }).score)
+      .toBe(EVIDENCE_POINTS.complete + EVIDENCE_POINTS.l1Time + EVIDENCE_POINTS.helpAsked)
   })
   it('no topics gives neither topic bonus', () => {
     const r = evidenceScore({ ...base, topicL1Rates: [], solutionExistsForTopic: false })
@@ -35,7 +49,7 @@ describe('evidenceScore', () => {
       ...base, reason: 'OTHER', l1Hours: 3, helpAsked: true, solutionExistsForTopic: false,
       topicL1Rates: [{ topic: 'x', rate: null }],
     })
-    expect(r.score).toBe(60)
+    expect(r.score).toBe(OTHER_CAP)
     expect(r.parts).toContain('otherCap')
     expect(r.parts[r.parts.length - 1]).toBe('otherCap')
   })

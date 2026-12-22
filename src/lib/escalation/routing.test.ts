@@ -1,12 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import { ALLOWED_VERDICTS, ACTION_STATE, routeFor, isOverdue, isLate, canContest } from './routing'
+import { ROUTE_FAST_LANE_MIN as FAST, ROUTE_REVIEW_MIN as REVIEW } from './evidence'
 
 describe('routeFor', () => {
   const cells: Array<[number, 'high' | 'normal' | 'low' | 'notEnough', string]> = [
-    [70, 'high', 'FAST_LANE'], [55, 'high', 'FAST_LANE'], [39, 'high', 'REVIEW'],
-    [70, 'normal', 'FAST_LANE'], [40, 'normal', 'REVIEW'], [39, 'normal', 'REWORK'],
-    [100, 'low', 'REVIEW'], [40, 'low', 'REVIEW'], [10, 'low', 'REWORK'],
-    [70, 'notEnough', 'FAST_LANE'], [50, 'notEnough', 'REVIEW'], [20, 'notEnough', 'REWORK'],
+    [FAST, 'high', 'FAST_LANE'], [55, 'high', 'FAST_LANE'], [REVIEW - 1, 'high', 'REVIEW'],
+    [FAST, 'normal', 'FAST_LANE'], [FAST - 1, 'normal', 'REVIEW'], [REVIEW, 'normal', 'REVIEW'], [REVIEW - 1, 'normal', 'REWORK'],
+    [100, 'low', 'REVIEW'], [REVIEW, 'low', 'REVIEW'], [10, 'low', 'REWORK'],
+    [FAST, 'notEnough', 'FAST_LANE'], [50, 'notEnough', 'REVIEW'], [20, 'notEnough', 'REWORK'],
   ]
   it.each(cells)('evidence %i, band %s -> %s', (e, band, expected) => {
     expect(routeFor(e, band, false)).toBe(expected)

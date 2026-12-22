@@ -1,3 +1,5 @@
+import { BAND_HIGH_MIN, BAND_LOW_BELOW, BAND_MIN_CONFIDENCE } from './evidence'
+
 export const K = 5
 export const HALF_LIFE_DAYS = 90
 export const TEAM_FALLBACK = 0.75
@@ -78,6 +80,7 @@ export function credibilityOf(mine: ScoredRequest[], team: number, now: Date): C
   }
   const score = (sumWV + K * team) / (sumW + K)
   const confidence = sumW / (sumW + K)
-  const band: Band = confidence < 0.5 ? 'notEnough' : score >= 0.75 ? 'high' : score < 0.5 ? 'low' : 'normal'
+  const band: Band = confidence < BAND_MIN_CONFIDENCE ? 'notEnough'
+    : score >= BAND_HIGH_MIN ? 'high' : score < BAND_LOW_BELOW ? 'low' : 'normal'
   return { score, confidence, band, counted }
 }

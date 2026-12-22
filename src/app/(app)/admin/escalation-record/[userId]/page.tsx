@@ -1,6 +1,7 @@
 import { notFound, redirect } from 'next/navigation'
-import { Grid, Stat } from '@mdesign-solutions/ui'
+import { Badge, Grid, Stat } from '@mdesign-solutions/ui'
 import { auth } from '@/lib/auth'
+import { getDashboardSettings } from '@/lib/dashboard-settings.server'
 import { prisma } from '@/lib/prisma'
 import PageHeader from '@/components/ui/PageHeader'
 import { toScoredRequest } from '@/lib/escalation/request'
@@ -34,14 +35,16 @@ export default async function EscalationRecordPage({ params }: { params: Promise
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true, role: true } })
   if (!user || user.role !== 'ENGINEER') notFound()
 
-  const rows = await prisma.escalationRequest.findMany({
+  const [rows, settings] = await Promise.all([prisma.escalationRequest.findMany({
     select: {
       id: true, ticketId: true, requestedById: true, createdAt: true, selfApproved: true, state: true, contestedAt: true,
       reason: true, evidenceScore: true, late: true, autoWithdrawn: true, decisionNote: true,
       ticket: { select: { ticketNumber: true } },
       verdicts: { select: { verdict: true, source: true, weight: true, note: true, createdAt: true }, orderBy: { createdAt: 'asc' } },
     },
-  })
+  }), getDashboardSettings()])
+  // Phase 1 (routing not enforced): credibility is visible to admins and marked as calibrating.
+  const calibrating = settings.escEnforceRouting === 0
   const scored = rows.map(r => ({ row: r, scored: toScoredRequest(r) }))
   const all = scored.map(s => s.scored)
   const mine = scored.filter(s => s.row.requestedById === user.id)
@@ -78,7 +81,9 @@ export default async function EscalationRecordPage({ params }: { params: Promise
     <div className="tf-page">
       <PageHeader title={`Escalation record · ${user.name}`} description="Every L2 request this engineer made, the verdict in force and how it counts toward the score." />
       <Grid columns={{ base: 1, md: 3 }} gap={4}>
-        <Stat label="Credibility" value={cred.band === 'notEnough' ? 'Not enough data' : cred.score.toFixed(2)}
+        <Stat label={calibrating
+          ? <span className="inline-flex items-center gap-2">Credibility <Badge variant="outline">Calibrating</Badge></span>
+          : 'Credibility'} value={cred.band === 'notEnough' ? 'Not enough data' : cred.score.toFixed(2)}
           source={cred.band === 'notEnough' ? undefined : `${cred.counted} verdicts counted`} />
         <Stat label="Confidence" value={cred.confidence.toFixed(2)} />
         <Stat label="Requests" value={String(mine.length)} />

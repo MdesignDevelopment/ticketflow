@@ -5,7 +5,7 @@ import { isYmd } from '@/lib/time-frames'
 import { brusselsEndOfDay, brusselsStartOfDay } from '@/lib/be-calendar'
 import { getDashboardSettings } from '@/lib/dashboard-settings.server'
 import { toScoredRequest } from '@/lib/escalation/request'
-import { buildQuality, type QualityRequest } from '@/app/(app)/admin/internal-dashboard/quality/build'
+import { buildQuality, type QualityRequest, type QualityResponse } from '@/app/(app)/admin/internal-dashboard/quality/build'
 
 /** Escalation quality for the internal dashboard. ADMIN only: it carries credibility scores and verdicts. */
 export async function GET(req: NextRequest) {
@@ -63,7 +63,7 @@ export async function GET(req: NextRequest) {
       startHour: settings.escDayStartHour,
       endHour: settings.escDayEndHour,
     })
-    return NextResponse.json(data)
+    return NextResponse.json({ ...data, calibrating: settings.escEnforceRouting === 0 } satisfies QualityResponse)
   } catch (e) {
     console.error('escalation quality failed', e)
     return NextResponse.json({ error: 'Could not load escalation quality' }, { status: 500 })

@@ -52,6 +52,9 @@ export interface QualityData {
   routeMatch: { compared: number; matched: number }
 }
 
+/** What the API answers: the figures, and whether credibility is still calibrating (Phase 1, routing not enforced). */
+export type QualityResponse = QualityData & { calibrating: boolean }
+
 const DECIDED = new Set(['APPROVED', 'ASSIGNED', 'SOLVED_BY_REVIEWER', 'SENT_BACK'])
 
 type Buckets = { valid: number; partly: number; notValid: number }

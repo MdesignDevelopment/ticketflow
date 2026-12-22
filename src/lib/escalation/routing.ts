@@ -2,6 +2,7 @@ import type { EscalationVerdict, EscalationRoute, EscalationRequestState } from 
 import { businessDaysBetween } from '@/lib/be-calendar'
 import { businessHoursBetween } from '@/lib/business-hours'
 import type { Band } from './credibility'
+import { ROUTE_FAST_LANE_MIN, ROUTE_REVIEW_MIN } from './evidence'
 
 export type Action = 'APPROVE' | 'ASSIGN' | 'SOLVE' | 'SEND_BACK'
 
@@ -22,9 +23,9 @@ export const ACTION_STATE: Record<Action, EscalationRequestState> = {
 export function routeFor(evidence: number, band: Band, urgent: boolean): EscalationRoute {
   const b = band === 'notEnough' ? 'normal' : band
   let route: EscalationRoute
-  if (b === 'high') route = evidence >= 40 ? 'FAST_LANE' : 'REVIEW'
-  else if (b === 'normal') route = evidence >= 70 ? 'FAST_LANE' : evidence >= 40 ? 'REVIEW' : 'REWORK'
-  else route = evidence >= 40 ? 'REVIEW' : 'REWORK'
+  if (b === 'high') route = evidence >= ROUTE_REVIEW_MIN ? 'FAST_LANE' : 'REVIEW'
+  else if (b === 'normal') route = evidence >= ROUTE_FAST_LANE_MIN ? 'FAST_LANE' : evidence >= ROUTE_REVIEW_MIN ? 'REVIEW' : 'REWORK'
+  else route = evidence >= ROUTE_REVIEW_MIN ? 'REVIEW' : 'REWORK'
   return urgent && route === 'REWORK' ? 'REVIEW' : route
 }
 

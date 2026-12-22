@@ -3,6 +3,18 @@ import type { EscalationReason } from '@/lib/escalation-reasons'
 /** Bump when the point values or rules below change. */
 export const ENGINE_VERSION = 1
 
+/** Evidence points per part (they add up to 100). */
+export const EVIDENCE_POINTS = { complete: 35, l1Time: 20, uncommonAtL1: 20, noSolution: 10, helpAsked: 15 } as const
+/** The most a request with reason Other can score. */
+export const OTHER_CAP = 60
+/** Credibility bands: low below BAND_LOW_BELOW, high from BAND_HIGH_MIN; below BAND_MIN_CONFIDENCE it is "not enough data". */
+export const BAND_LOW_BELOW = 0.5
+export const BAND_HIGH_MIN = 0.75
+export const BAND_MIN_CONFIDENCE = 0.5
+/** Routing: evidence from ROUTE_REVIEW_MIN goes to review, from ROUTE_FAST_LANE_MIN to the fast lane (normal band). */
+export const ROUTE_REVIEW_MIN = 40
+export const ROUTE_FAST_LANE_MIN = 70
+
 export type Evidence = {
   tried: string
   missingPermission?: string // NEEDS_L2_RIGHTS
@@ -66,8 +78,6 @@ export interface EvidenceFacts {
 
 export type EvidencePart = 'complete' | 'l1Time' | 'uncommonAtL1' | 'noSolution' | 'helpAsked' | 'otherCap'
 
-const OTHER_CAP = 60
-
 export function evidenceScore(f: EvidenceFacts): { score: number; parts: EvidencePart[] } {
   let score = 0
   const parts: EvidencePart[] = []
@@ -76,11 +86,11 @@ export function evidenceScore(f: EvidenceFacts): { score: number; parts: Evidenc
     parts.push(p)
   }
   const hasTopics = f.topicL1Rates.length > 0
-  if (f.evidenceComplete) add('complete', 35)
-  if (f.l1Hours >= f.minL1Hours || f.urgent) add('l1Time', 20)
-  if (hasTopics && f.topicL1Rates.every(t => t.rate === null || t.rate * 100 < f.topicL1Percent)) add('uncommonAtL1', 20)
-  if (hasTopics && !f.solutionExistsForTopic) add('noSolution', 10)
-  if (f.helpAsked) add('helpAsked', 15)
+  if (f.evidenceComplete) add('complete', EVIDENCE_POINTS.complete)
+  if (f.l1Hours >= f.minL1Hours || f.urgent) add('l1Time', EVIDENCE_POINTS.l1Time)
+  if (hasTopics && f.topicL1Rates.every(t => t.rate === null || t.rate * 100 < f.topicL1Percent)) add('uncommonAtL1', EVIDENCE_POINTS.uncommonAtL1)
+  if (hasTopics && !f.solutionExistsForTopic) add('noSolution', EVIDENCE_POINTS.noSolution)
+  if (f.helpAsked) add('helpAsked', EVIDENCE_POINTS.helpAsked)
   if (f.reason === 'OTHER' && score > OTHER_CAP) {
     score = OTHER_CAP
     parts.push('otherCap')
