@@ -132,7 +132,8 @@ export async function applyTicketChangeHooks(
     : false
   const action = outcomeAction({
     from, to, archiving, wasAtL2Since,
-    request: { state: request.state, sampled: request.sampled, hasReviewerEntry: request.verdicts.some(e => e.source === 'REVIEWER') },
+    request: { state: request.state, sampled: request.sampled, hasReviewerEntry: request.verdicts.some(e => e.source === 'REVIEWER'),
+      hasOutcomeEntry: request.verdicts.some(e => e.source === 'OUTCOME') },
   })
   if (action === 'withdraw') {
     await withdrawRequest(tx, request.id, true)

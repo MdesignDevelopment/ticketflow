@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest'
 import { outcomeAction } from './outcome'
 
 const base = { from: 'IN_PROGRESS', to: 'IN_PROGRESS', archiving: false, wasAtL2Since: false }
-const req = (state: string, o: Partial<{ sampled: boolean; hasReviewerEntry: boolean }> = {}) =>
-  ({ state, sampled: false, hasReviewerEntry: false, ...o })
+const req = (state: string, o: Partial<{ sampled: boolean; hasReviewerEntry: boolean; hasOutcomeEntry: boolean }> = {}) =>
+  ({ state, sampled: false, hasReviewerEntry: false, hasOutcomeEntry: false, ...o })
 
 describe('outcomeAction', () => {
   it('withdraws a pending request when the ticket is solved', () => {
@@ -29,5 +29,22 @@ describe('outcomeAction', () => {
   })
   it('does nothing without a request', () => {
     expect(outcomeAction({ ...base, to: 'DONE', request: null })).toBeNull()
+  })
+  it('records no outcome when a reviewer already ruled', () => {
+    expect(outcomeAction({ ...base, from: 'ESCALATED_TO_L2', to: 'DONE_BY_L2', request: req('APPROVED', { hasReviewerEntry: true }) })).toBeNull()
+  })
+  it('records no outcome twice', () => {
+    expect(outcomeAction({ ...base, from: 'ESCALATED_TO_L2', to: 'DONE_BY_L2', request: req('APPROVED', { hasOutcomeEntry: true }) })).toBeNull()
+  })
+  it('does not flag when the ticket never left L2', () => {
+    expect(outcomeAction({ ...base, to: 'DONE', request: req('APPROVED'), wasAtL2Since: false })).toBeNull()
+  })
+  it('ignores a withdrawn request', () => {
+    expect(outcomeAction({ ...base, to: 'DONE', request: req('WITHDRAWN'), wasAtL2Since: true })).toBeNull()
+  })
+  it('ignores outcome and flag branches on an archive-only change', () => {
+    const r = req('APPROVED')
+    expect(outcomeAction({ ...base, from: 'DONE_BY_L2', to: 'DONE_BY_L2', archiving: true, request: r })).toBeNull()
+    expect(outcomeAction({ ...base, from: 'DONE', to: 'DONE', archiving: true, request: r, wasAtL2Since: true })).toBeNull()
   })
 })
