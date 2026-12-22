@@ -1,107 +1,771 @@
 @import "tailwindcss";
+/* M.Design design system: fonts, tokens and component styles.
+   In the `components` layer so it beats Tailwind's preflight (base) while Tailwind
+   utilities can still adjust layout (margins, widths) on DS components. */
+@import "@mdesign-solutions/ui/styles.css" layer(components);
 
+/* ── Legacy aliases ──────────────────────────────────────────────────────────
+   Older code referred to shadcn-style names. They now point at M.Design tokens,
+   so they follow the light/dark theme. New code uses the M.Design tokens directly
+   (var(--ink), var(--surface-000), …) or DS components. */
 :root {
-  /* Surfaces & text */
-  --background: #fafafa;          /* page background */
-  --foreground: #1e293b;          /* default text — dark slate-blue, not pure black */
-  --card: #ffffff;                /* card / panel background */
-  --card-foreground: #1e293b;
-  --popover: #ffffff;
-  --popover-foreground: #1e293b;
-
-  /* Structure */
-  --border: #e5e5e5;              /* borders */
-  --input: #e5e5e5;               /* input border */
-  --input-bg: #ffffff;            /* input fill */
-  --ring: #3b82f6;                /* focus ring (blue-500) */
-  --radius: 0.5rem;
-
-  /* Primary (blue) — actions & focus only */
-  --primary: #3E5C7E;             /* blue-600 */
-  --primary-hover: #3E5C7E;       /* blue-700 */
-  --primary-foreground: #ffffff;
-
-  /* Neutral secondary / muted / accent */
-  --secondary: #f5f5f5;
-  --secondary-foreground: #171717;
-  --muted: #f5f5f5;
-  --muted-foreground: #64748b;    /* slate-500 — secondary text, pairs with slate foreground */
-  --accent: #f5f5f5;
-  --accent-foreground: #171717;
-  --accent-bg: #f5f5f5;           /* neutral chip background */
-  --accent-fg: #525252;           /* neutral chip text */
-
-  /* Semantic */
-  --destructive: #ef4444;
-  --destructive-foreground: #fafafa;
-  --success: #16a34a;
-  --warning: #d97706;
-  --info: #2563eb;
-
-  /* Sidebar — light */
-  --sidebar-bg: #ffffff;
-  --sidebar-fg: #171717;
-  --sidebar-muted: #737373;
-  --sidebar-accent: #e5e5e5;      /* sidebar borders */
-  --sidebar-active: #3E5C7E;      /* active nav text/accent */
-  --sidebar-active-bg: #eff6ff;   /* active nav background (blue-50) */
-
-  /* Chart series palette — muted / desaturated, blue-anchored */
-  --chart-1: #5c7ca6;             /* muted steel blue (primary) */
-  --chart-2: #6b9080;             /* muted sage green (success) */
-  --chart-3: #c9a66b;             /* muted ochre (warning) */
-  --chart-4: #C23A2B;             /* muted dusty rose (danger) */
-  --chart-5: #94a3b8;             /* slate (neutral) */
-  --chart-6: #8087b0;             /* muted indigo (secondary) */
+  --background: var(--surface-100);
+  --foreground: var(--ink);
+  --card: var(--surface-000);
+  --card-foreground: var(--ink);
+  --popover: var(--surface-000);
+  --popover-foreground: var(--ink);
+  --border: var(--line);
+  --input: var(--line-strong);
+  --input-bg: var(--surface-000);
+  --ring: var(--focus-ring);
+  --primary: var(--tile-teal);
+  --primary-hover: var(--tile-teal-hover);
+  --primary-foreground: var(--on-tile-teal);
+  --secondary: var(--surface-200);
+  --secondary-foreground: var(--ink);
+  --muted: var(--surface-200);
+  --muted-foreground: var(--ink-muted);
+  --accent: var(--surface-200);
+  --accent-foreground: var(--ink);
+  --accent-bg: var(--surface-200);
+  --accent-fg: var(--ink);
+  --destructive: var(--status-no);
+  --destructive-foreground: var(--on-status-no);
+  --success: var(--status-yes);
+  --warning: var(--status-partly);
+  --info: var(--brand-strong);
+  --chart-6: var(--ink-muted);
 }
 
+/* Tailwind utilities for the M.Design tokens: bg-surface-000, text-ink,
+   text-ink-muted, border-line, font-mono, rounded-md … */
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+  --color-surface-000: var(--surface-000);
+  --color-surface-100: var(--surface-100);
+  --color-surface-200: var(--surface-200);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-brand-strong: var(--brand-strong);
+  --color-tile-teal: var(--tile-teal);
+  --color-tile-teal-subtle: var(--tile-teal-subtle);
+  --color-saffron: var(--saffron);
+  --color-status-yes: var(--status-yes);
+  --color-status-yes-subtle: var(--status-yes-subtle);
+  --color-status-partly: var(--status-partly);
+  --color-status-partly-subtle: var(--status-partly-subtle);
+  --color-status-no: var(--status-no);
+  --color-status-no-subtle: var(--status-no-subtle);
+  --color-background: var(--surface-100);
+  --color-foreground: var(--ink);
+  --font-sans: var(--font-text);
+  /* font-mono, rounded-sm and rounded-md already read --font-mono / --radius-sm /
+     --radius-md, which the M.Design tokens define (4px, 12px, JetBrains Mono). */
 }
 
 * { box-sizing: border-box; }
 
+html { color-scheme: light; }
+html[data-theme="dark"] { color-scheme: dark; }
+
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif;
-  font-size: 14px;
-  line-height: 1.5;
+  background: var(--surface-100);
+  color: var(--ink);
+  font: var(--text-body-ui);
   -webkit-font-smoothing: antialiased;
 }
 
-::-webkit-scrollbar { width: 5px; height: 5px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: #d4d4d4; border-radius: 99px; }
-::-webkit-scrollbar-thumb:hover { background: #a3a3a3; }
+/* ── App shell ───────────────────────────────────────────────────────────── */
+.tf-shell {
+  display: grid;
+  grid-template-rows: var(--size-header) 1fr;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+/* The shell owns scrolling (only .tf-shell__main and the nav scroll). Anything portalled to
+   <body> (floating layers, tooltips) must never make the document itself scrollable. */
+html:has(.tf-shell),
+html:has(.tf-shell) body {
+  height: 100%;
+  overflow: hidden;
+}
+.tf-shell__body {
+  display: grid;
+  grid-template-columns: var(--size-sidenav) 1fr;
+  min-height: 0;
+}
+.tf-shell__nav {
+  display: flex;
+  overflow-y: auto;
+  min-height: 0;
+}
+.tf-shell__nav > .md-sidenav { min-height: 100%; }
+.tf-shell__main {
+  /* Containing block for absolutely positioned content (sr-only labels, …): without it they sit against the page,
+     stretch the document past the shell, and scrollIntoView then scrolls the whole page off the header. */
+  position: relative;
+  overflow-y: auto;
+  min-height: 0;
+  min-width: 0; /* wide content (tables) scrolls in its own box instead of widening the page */
+  background: var(--surface-000);
+}
+/* Narrow screens: the side nav moves into a Drawer opened from the header's menu button. */
+@media (max-width: 1023px) {
+  .tf-shell__body { grid-template-columns: 1fr; }
+  .tf-shell__nav { display: none; }
+}
+@media (min-width: 1024px) {
+  .tf-shell .md-header__menu { display: none; }
+}
 
-@keyframes skeleton-shimmer {
-  0%   { background-position: -400px 0; }
-  100% { background-position: 400px 0; }
+/* Page frame used by every app page (see src/components/ui/PageHeader.tsx). */
+.tf-page {
+  padding: var(--space-4) var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
 }
-.skeleton {
-  background: linear-gradient(90deg, var(--muted) 25%, var(--border) 50%, var(--muted) 75%);
-  background-size: 800px 100%;
-  animation: skeleton-shimmer 1.4s infinite linear;
-  border-radius: 6px;
+@media (min-width: 720px) {
+  .tf-page { padding: var(--space-5); }
 }
+
+/* Click-to-edit value in a table cell: looks like plain content until hovered. Focus ring comes from the DS button:focus-visible rule. */
+.tf-cell-edit {
+  appearance: none;
+  background: none;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  padding: var(--space-1);
+  margin: calc(var(--space-1) * -1);
+  border-radius: var(--radius-sm);
+}
+.tf-cell-edit:hover,
+.tf-cell-edit[aria-expanded="true"] { background: var(--surface-200); }
+
+/* Wrap a DS field whose label is screen-reader only (e.g. the DatePicker in the filter builder):
+   the label takes no height, but the field's gap would still push the control down.
+   (A :has() selector for this was dropped by the CSS build, hence the wrapper class.) */
+.tf-sr-label > .md-field { gap: 0; }
+
+/* Filter builder (tickets): value MultiSelects stay one line, the same height as the "Filter by"
+   Select. Chips shrink with an ellipsis instead of wrapping to a second line. Layout only. */
+.tf-filter-builder .md-multiselect__control { flex-wrap: nowrap; overflow: hidden; }
+.tf-filter-builder .md-multiselect__control .md-chip { flex: 0 1 auto; min-width: 0; }
+.tf-filter-builder .md-multiselect__control .md-chip--more { flex: none; }
+.tf-filter-builder .md-multiselect__input { flex: 1 1 48px; min-width: 48px; }
+.tf-filter-builder .md-multiselect__end { flex: none; align-self: center; }
 
 /* ── Print / Export as PDF ────────────────────────────────────────────────── */
 @media print {
-  /* Hide chrome that shouldn't appear in the printed dashboard */
-  aside,
+  .tf-shell { display: block; height: auto; overflow: visible; }
+  .tf-shell__body { display: block; }
+  .md-header,
+  .tf-shell__nav,
   .no-print { display: none !important; }
 
-  /* Let the main content fill the page instead of scrolling in a flex box */
-  main {
+  main, .tf-shell__main {
     overflow: visible !important;
     height: auto !important;
   }
   html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
 
-  /* Keep cards/charts from being split across pages where possible */
   .print-avoid-break { break-inside: avoid; page-break-inside: avoid; }
 
   @page { margin: 12mm; }
 }
+
+/* Clickable KPI tiles on the dashboard: a link around a DS Stat. Tokens only, no shadow. */
+.tf-stat-link {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--radius-md);
+}
+.tf-stat-link > .md-stat { height: 100%; transition: border-color 120ms; }
+.tf-stat-link:hover > .md-stat { border-color: var(--line-strong); }
+.tf-stat-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* Anchor targets on the dashboard (clear the sticky header). */
+
+/* Icon buttons whose label slides out on hover / keyboard focus (dashboard header actions).
+   Put on a DS Button with iconStart + a text child: at rest a square showing only the icon; the
+   label stays in the DOM (screen readers always read it). Layout only: colours stay the DS's. */
+.tf-reveal {
+  min-width: var(--size-control-md);
+  padding-inline: 0;
+  gap: 0;
+  transition: padding var(--duration-base) var(--ease-standard), gap var(--duration-base) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
+}
+.tf-reveal .md-btn__label {
+  max-width: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition: max-width var(--duration-base) var(--ease-standard), opacity var(--duration-base) var(--ease-standard);
+}
+.tf-reveal:hover,
+.tf-reveal:focus-visible,
+.tf-reveal[aria-expanded="true"] {
+  padding-inline: var(--space-3);
+  gap: var(--space-2);
+}
+.tf-reveal.md-btn--sm { min-width: var(--size-control-sm); }
+.tf-reveal.md-btn--sm:hover,
+.tf-reveal.md-btn--sm:focus-visible,
+.tf-reveal.md-btn--sm[aria-expanded="true"] { gap: var(--space-1); }
+.tf-reveal:hover .md-btn__label,
+.tf-reveal:focus-visible .md-btn__label,
+.tf-reveal[aria-expanded="true"] .md-btn__label {
+  max-width: 16rem;
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tf-reveal, .tf-reveal .md-btn__label { transition: none; }
+}
+
+/* DS layering fix: floating surfaces (MultiSelect / Combobox list boxes, Menu, DatePicker calendar,
+   Popover) are portalled to <body> at --z-dropdown (1000), below the Dialog layer (--z-overlay, 1300),
+   so a list opened inside a Dialog rendered behind it. While a Dialog is open, lift them just above it
+   (still below toasts 1400 and tooltips 1500). Remove once @mdesign-solutions/ui fixes it upstream. */
+body:has(> .md-dialog-layer) > .md-floating {
+  z-index: calc(var(--z-overlay) + 10);
+}
+
+/* Tall dialogs (New ticket): the DS scrolls the whole dialog, which carries the footer buttons out of
+   view. Keep the head and footer fixed and scroll only the body. Opt in with className="tf-dialog-scroll". */
+.md-dialog.tf-dialog-scroll { overflow: hidden; }
+.tf-dialog-scroll .md-dialog__body {
+  min-height: 0;
+  overflow-y: auto;
+  /* room for focus rings, which overflow clips */
+  padding: var(--space-1);
+  margin: calc(var(--space-1) * -1);
+}
+.tf-dialog-scroll .md-dialog__head,
+.tf-dialog-scroll .md-dialog__foot { flex-shrink: 0; }
+
+/* Report write-up (ReportEditor / ReportHtml): figures and the image bar. Tokens only; the editor frame,
+   toolbar and text styles are the DS ones (.md-rte*, .md-richtext). */
+@layer components {
+  .tf-report::after { content: ""; display: block; clear: both; } /* floats never escape the content */
+
+  .tf-figure {
+    display: block;
+    box-sizing: border-box;
+    width: 50%;
+    max-width: 100%;
+    margin: var(--space-3) auto;
+  }
+  .tf-figure img { display: block; width: 100%; height: auto; border-radius: var(--radius-sm); }
+  .tf-figure[data-size="s"] { width: 33%; }
+  .tf-figure[data-size="m"] { width: 50%; }
+  .tf-figure[data-size="l"] { width: 75%; }
+  .tf-figure[data-size="full"] { width: 100%; }
+  .tf-figure[data-align="left"] { float: left; margin: var(--space-1) var(--space-3) var(--space-2) 0; }
+  .tf-figure[data-align="right"] { float: right; margin: var(--space-1) 0 var(--space-2) var(--space-3); }
+  .tf-figure[data-size="full"][data-align] { float: none; margin: var(--space-3) 0; } /* full width never wraps */
+  .tf-figure figcaption {
+    margin-top: var(--space-1);
+    font: var(--text-body-sm);
+    color: var(--ink-muted);
+  }
+
+  /* in the editor */
+  .md-rte__content .tf-figure { cursor: grab; }
+  .md-rte__content .tf-figure:focus { outline: none; }
+  .md-rte__content .tf-figure:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  .md-rte__content .tf-figure.is-selected { outline: 2px solid var(--brand-strong); outline-offset: 2px; }
+  .md-rte__content .tf-figure.is-dragging { opacity: var(--opacity-disabled); }
+  .md-rte__content .tf-figure--uploading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-height: calc(var(--space-6) + var(--space-3));
+    border: 1px dashed var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface-100);
+    color: var(--ink-muted);
+    font: var(--text-body-sm);
+    cursor: default;
+  }
+  .tf-figure__progress { font: var(--text-data, 500 14px/20px var(--font-mono)); }
+
+  .tf-rte__body { position: relative; }
+  .tf-drop-line {
+    position: absolute;
+    left: var(--space-3);
+    right: var(--space-3);
+    height: 2px;
+    margin-top: -1px;
+    border-radius: var(--radius-pill);
+    background: var(--brand-strong);
+    pointer-events: none;
+  }
+  .tf-rte__notice { padding: var(--space-2); border-bottom: 1px solid var(--line); }
+  .tf-rte__imagebar { align-items: flex-end; }
+  .tf-rte__imgfield { flex: 1 1 160px; }
+  .tf-rte__imgactions { display: flex; align-items: center; gap: var(--space-1); margin-left: auto; }
+
+  /* narrow screens: every figure is full width, nothing wraps */
+  @media (max-width: 639px) {
+    .tf-figure[data-align][data-size] { float: none; width: 100%; margin: var(--space-3) 0; }
+  }
+}
+
+/* ─── Daily operations (admin internal dashboard): triage bands + rail. Tokens only; layout of DS List/StatusPill. ─── */
+.tf-daily { --tf-lead: 7.5rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+@media (min-width: 1280px) { .tf-daily { grid-template-columns: minmax(0, 1fr) 288px; } }
+.tf-daily__queue, .tf-daily__railsec { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.tf-daily__h2 { margin: 0; font: var(--text-heading-sm); color: var(--ink); text-wrap: balance; }
+.tf-daily__head { display: flex; align-items: center; column-gap: var(--space-1); row-gap: var(--space-2); flex-wrap: wrap; }
+.tf-daily__head > .tf-daily__h2 { margin-right: auto; }
+.tf-daily__fresh { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+.tf-daily__spin { display: inline-flex; }
+.tf-daily__caption { margin: 0; display: flex; flex-direction: column; }
+.tf-daily__summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); margin: 0; color: var(--ink); }
+.tf-daily__summary > div { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.tf-daily__summary dt, .tf-daily__summary dd { margin: 0; }
+.tf-daily__buckets { display: inline-flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+.tf-daily__bucket { white-space: nowrap; }
+.tf-daily__clear { display: flex; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; color: var(--ink-muted); }
+.tf-daily__clear li + li::before { content: "\00a0·\00a0"; content: "\00a0·\00a0" / ""; }
+.tf-daily__bands { display: flex; flex-direction: column; gap: var(--space-3); }
+.tf-daily__rail { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
+@media (min-width: 768px) and (max-width: 1279px) {
+  .tf-daily__rail { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
+}
+.tf-countlink, .tf-daily .md-list__meta .md-link { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+/* The one "How this is counted" popover: never taller than the viewport (1.4.10 reflow at 200 % zoom). */
+.md-popover:has(.tf-daily__defs) { max-height: calc(100dvh - var(--space-4)); overflow-y: auto; overscroll-behavior: contain; }
+.tf-daily__defs { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; }
+.tf-daily__defs dt { font-weight: 600; color: var(--ink); }
+.tf-daily__defs dd { margin: 0; }
+
+/* Band header: [pill slot = number column] Title count ……… rule. Titles share the partner column's left edge. */
+.tf-band__head { display: grid; grid-template-columns: var(--tf-lead) minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-3); row-gap: var(--space-1); width: 100%; }
+.tf-band__pill { display: inline-flex; }
+.tf-band__title { margin: 0; display: block; text-wrap: balance; font: var(--text-label); color: var(--ink); align-self: baseline; }
+.tf-daily__h2:focus-visible, .tf-band__title:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-sm); }
+.tf-band__count { display: inline; margin-inline-start: var(--space-2); white-space: nowrap; font-weight: 600; color: var(--ink-muted); }
+.tf-band__rule { margin: 0; color: var(--ink-muted); text-align: right; align-self: baseline; }
+/* Pills sit on the beige header: give the quiet ones a ground so every pill reads as a pill. */
+.tf-band__pill .md-pill { background: var(--surface-000); }
+/* Dark: surface-200 is ~1.07:1 against the rows; a recessed step reads as a header slab. */
+[data-theme="dark"] .tf-band:not(.tf-band--overdue) .md-list__header { background: var(--surface-100); }
+/* The "Needs correction" alert on the tickets list: saffron edge in dark mode only. */
+[data-theme="dark"] .md-alert.tf-correction-alert { border-color: var(--saffron); }
+/* Overdue: the only red ground on the page. ink-muted fails on it (4.45:1), so the rule uses ink. */
+.tf-band--overdue .md-list__header { background: var(--status-no-subtle); }
+.tf-band--overdue .tf-band__rule, .tf-band--overdue .tf-band__count { color: var(--ink); }
+@media (max-width: 767px) {
+  .tf-band__head { grid-template-columns: auto minmax(0, 1fr); }
+  .tf-band__rule { grid-column: 1 / -1; text-align: left; }
+  .tf-band__pill { align-self: start; }
+}
+
+/* Queue row: number · partner(/status)/topic · owner; age is the DS meta. Severity drops band by band. */
+.tf-qrow__main { display: grid; grid-template-columns: var(--tf-lead) minmax(0, 1fr) minmax(0, 240px); align-items: center; column-gap: var(--space-3); width: 100%; }
+.tf-qrow__num { font-weight: 600; }
+.tf-qrow__what { display: flex; align-items: center; flex-wrap: wrap; column-gap: var(--space-2); row-gap: var(--space-1); min-width: 0; }
+.tf-qrow__partner { font-weight: 600; flex: none; white-space: nowrap; }
+.tf-qrow__topic { color: var(--ink-muted); font-weight: 400; }
+.tf-qrow__note { flex-basis: 100%; font: var(--text-body-sm); color: var(--ink-muted); }
+.tf-qrow__status { display: inline-flex; }
+.tf-qrow__owner { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; font-weight: 400; white-space: nowrap; }
+.tf-qrow__owner > .md-icon { color: var(--ink-muted); flex: none; }
+.tf-qrow__ownername { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tf-band--urgent .tf-qrow__owner, .tf-band--answerDue .tf-qrow__owner { font-weight: 600; }
+.tf-band--urgent .md-list__item, .tf-band--answerDue .md-list__item { min-height: 56px; }
+.tf-band--waiting .tf-qrow__num, .tf-band--waiting .tf-qrow__partner { font-weight: 400; }
+@media (min-width: 1280px) {
+  .tf-band--late .tf-qrow__what { flex-wrap: nowrap; }
+  .tf-band--late .tf-qrow__status { order: 2; flex: none; }
+  .tf-band--late .tf-qrow__topic { order: 3; flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+}
+@media (min-width: 768px) and (max-width: 1279px) {
+  /* Every row in a band is two lines: number + partner(+status), then the topic. */
+  .tf-qrow__topic { flex-basis: 100%; order: 3; }
+  .tf-qrow__status { order: 2; }
+  .tf-qrow__note { order: 4; }
+  .tf-qrow__main { grid-template-columns: var(--tf-lead) minmax(0, 1fr) minmax(0, 200px); }
+  /* Waiting stays light and one line: topic truncates after the partner. */
+  .tf-band--waiting .tf-qrow__what { flex-wrap: nowrap; }
+  .tf-band--waiting .tf-qrow__topic { flex: 0 1 auto; order: 2; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  /* Rail in two columns: headings, captions and lists line up across both sections. */
+  .tf-daily__rail { grid-template-rows: auto auto 1fr; }
+  .tf-daily__railsec { display: grid; grid-row: span 3; grid-template-rows: subgrid; align-content: start; }
+  .tf-daily__railsec > .md-list { align-self: start; }
+}
+@media (max-width: 767px) {
+  /* Two lines: "#31898 YUNGO [In progress]", then "owner · topic" (topic truncated). Age aligns to line 1. */
+  .tf-qrow.md-list__item { align-items: flex-start; }
+  .tf-qrow__main { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-3); row-gap: 2px; }
+  .tf-qrow__what { display: contents; }
+  .tf-qrow__num { order: 1; }
+  .tf-qrow__partner { order: 2; }
+  .tf-qrow__status { order: 3; }
+  .tf-qrow__main::after { content: ""; order: 4; flex-basis: 100%; height: 0; }
+  .tf-qrow__owner { order: 5; max-width: 100%; }
+  .tf-qrow__topic { order: 6; flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tf-qrow__note { order: 7; }
+  .tf-band--reminder .md-list__actions { flex-basis: 100%; }
+  .tf-band--reminder .md-list__item { flex-wrap: wrap; }
+  .tf-band--reminder .md-list__actions .md-btn { inline-size: 100%; justify-content: center; }
+}
+/* Age: figure in mono, unit in the text face so "3 d" doesn't spread. */
+.tf-age { white-space: nowrap; color: var(--ink); }
+.tf-age__unit { margin-left: 2px; font: var(--text-body-sm); color: var(--ink-muted); }
+
+/* Who has room: names in regular weight (the count carries the information); pill wraps only when needed. */
+.tf-room__name { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-2); font-weight: 400; }
+/* Closing tonight: "#80092  ZTE" like the queue rows (no middle dot). */
+.tf-closing__title { display: inline-flex; gap: var(--space-2); }
+.tf-closing__title > span:last-child { font-family: var(--font-text); }
+
+/* ─── Today (dashboard): My day (engineer) + Team day (admin). Tokens only; reuses the Daily operations rules. ─── */
+.tf-daily__h2count { color: var(--ink-muted); font-weight: 600; }
+.tf-daily__clearline { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin: 0; color: var(--ink-muted); }
+.tf-daily__clearline .tf-daily__clear { display: inline-flex; }
+.tf-daily__then { margin: 0; font: var(--text-label); color: var(--ink-muted); }
+.tf-qrow__main--noowner { grid-template-columns: var(--tf-lead) minmax(0, 1fr) auto; }
+.tf-qrow__fixnote { font: var(--text-body-sm); color: var(--ink-muted); white-space: nowrap; }
+.tf-band--fix .md-list__header { background: var(--surface-100); }
+
+/* Word-sized promise ruler next to a row's age: cells up to the line ink-muted, past it ochre. Decorative. */
+.tf-agewithruler { display: inline-flex; align-items: center; gap: var(--space-2); }
+.tf-rowruler { display: inline-flex; gap: 2px; }
+.tf-rowruler__cell { width: 6px; height: 12px; border-radius: 1px; background: var(--line); }
+.tf-rowruler__cell.is-in { background: var(--ink-muted); }
+.tf-rowruler__cell.is-over { background: var(--status-partly); }
+.tf-rowruler__cell.is-line { margin-left: 3px; box-shadow: -3px 0 0 -1px var(--status-partly); }
+@media (max-width: 767px) { .tf-qrow .tf-rowruler { display: none; } }
+
+/* "Start here": the most pressing ticket as one card-sized link. Lifted by a stronger border, never a shadow. */
+.tf-start { display: block; color: inherit; text-decoration: none; border-radius: var(--radius-md); margin-top: var(--space-1); }
+.tf-start:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.tf-start__card { border-color: var(--line-strong); transition: border-color var(--duration-fast) var(--ease-standard); }
+.tf-start:hover .tf-start__card { border-color: var(--ink-muted); }
+.tf-start__card .md-card__body, .tf-start__card { display: flex; flex-direction: column; gap: var(--space-1); }
+.tf-start__top { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+.tf-start__band { color: var(--ink); }
+.tf-start__age { margin-left: auto; display: inline-flex; align-items: center; gap: var(--space-2); }
+.tf-start__title { font: var(--text-heading-sm); color: var(--ink); }
+.tf-start__desc { color: var(--ink-muted); }
+
+/* Team day */
+.tf-teamday { display: flex; flex-direction: column; gap: var(--space-5); }
+.tf-teamday__sec { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.tf-teamday__h3 { margin: var(--space-2) 0 0; font: var(--text-label); color: var(--ink); }
+.tf-teamday__promise { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-items: stretch; }
+@media (min-width: 1024px) { .tf-teamday__promise { grid-template-columns: minmax(0, 1fr) 300px; } }
+.tf-teamday__stats { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+@media (min-width: 640px) and (max-width: 1023px) { .tf-teamday__stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.tf-teamday__stats3 { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+@media (min-width: 640px) { .tf-teamday__stats3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.tf-teamday__stats2 { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+@media (min-width: 640px) { .tf-teamday__stats2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.tf-teamday__act { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2) var(--space-3); padding-top: var(--space-2); border-top: 1px solid var(--line); }
+.tf-teamday__act p { margin: 0; color: var(--ink); }
+.tf-teamday__pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+@media (min-width: 1024px) { .tf-teamday__pair { grid-template-columns: 7fr 5fr; } }
+.tf-teamday__names { margin: 0; }
+
+/* The promise line: one tile per ticket being worked on, by age; the gold line after the promise. */
+.tf-ruler { margin: 0; display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.tf-ruler figcaption { display: flex; flex-direction: column; gap: 2px; }
+.tf-ruler__legend { display: flex; gap: var(--space-3); color: var(--ink); margin-top: var(--space-1); }
+.tf-ruler__legend > span { display: inline-flex; align-items: center; gap: var(--space-1); }
+.tf-ruler__swatch { width: 12px; height: 12px; border-radius: var(--radius-sm); display: inline-block; }
+.tf-ruler__swatch.is-ns, .tf-ruler__tile.is-ns { background: var(--chart-1); }
+.tf-ruler__swatch.is-ip, .tf-ruler__tile.is-ip { background: var(--chart-2); }
+.tf-ruler__plot { display: grid; grid-template-columns: repeat(var(--tf-ruler-cols), minmax(0, 1fr)); grid-template-rows: auto 1fr auto; column-gap: 4px; min-height: 260px; }
+.tf-ruler__zone { grid-row: 1; padding: 0 0 var(--space-1); color: var(--ink-muted); }
+.tf-ruler__zone--over { color: var(--status-partly); font-weight: 600; padding-left: var(--space-2); border-left: 2px solid var(--status-partly); }
+.tf-ruler__col { grid-row: 2; display: flex; flex-direction: column-reverse; align-items: center; gap: 4px; padding-bottom: var(--space-1); border-bottom: 1px solid var(--line); }
+.tf-ruler__col.is-over { background: color-mix(in oklab, var(--status-partly-subtle) 70%, transparent); }
+.tf-ruler__col.is-edge { border-right: 2px solid var(--status-partly); }
+.tf-ruler__tile { width: min(28px, 70%); aspect-ratio: 1; border-radius: var(--radius-sm); display: block; }
+.tf-ruler__more { color: var(--ink-muted); }
+.tf-ruler__day { grid-row: 3; text-align: center; color: var(--ink-muted); padding-top: var(--space-1); }
+
+/* ── Dashboard › Trends (src/app/(app)/dashboard/trends) ─────────────────────
+   Full page width, like the Today tab. Sections --space-5 apart; inside a section --space-3 between the
+   heading and the cards and between cards. Card grids drop to one column below 900px. */
+.tf-trends { gap: var(--space-3); }
+.tf-trends__head { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: flex-end; justify-content: space-between; }
+.tf-trends__title { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.tf-trends__title h1 { margin: 0; color: var(--ink); }
+.tf-trends__title p { margin: 0; color: var(--ink-muted); }
+.tf-trends__controls { display: flex; gap: var(--space-2); align-items: flex-end; }
+.tf-trends__period { width: 200px; }
+.tf-trends__panel { margin-top: calc(var(--space-5) - var(--space-3)); }
+.tf-trends__body { display: flex; flex-direction: column; gap: var(--space-5); }
+.tf-eyebrow { color: var(--brand-strong); text-transform: uppercase; }
+
+.tf-trends__stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-3); }
+@media (max-width: 1279px) { .tf-trends__stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 900px) { .tf-trends__stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 479px) { .tf-trends__stats { grid-template-columns: minmax(0, 1fr); } }
+
+.tf-sec { display: flex; flex-direction: column; gap: var(--space-3); }
+.tf-sec__head { display: flex; flex-direction: column; gap: var(--space-1); }
+.tf-sec__head h2 { margin: 0; color: var(--ink); }
+.tf-sec__head p { margin: 0; color: var(--ink-muted); }
+
+.tf-grid { display: grid; gap: var(--space-3); }
+.tf-grid--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tf-grid--3-2 { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+.tf-grid--1-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+@media (max-width: 900px) { .tf-grid { grid-template-columns: minmax(0, 1fr); } }
+
+.tf-card {
+  padding: var(--space-4); background: var(--surface-000); border: 1px solid var(--line); border-radius: var(--radius-md);
+  display: flex; flex-direction: column; gap: var(--space-3); min-width: 0;
+}
+.tf-card__top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); align-items: flex-start; }
+.tf-card__head { display: flex; flex-direction: column; gap: var(--space-1); }
+.tf-card__head h3 { margin: 0; color: var(--ink); }
+.tf-card__head p, .tf-note { margin: 0; color: var(--ink-muted); }
+
+/* Needs a decision */
+.tf-decision {
+  display: flex; gap: var(--space-3); padding: var(--space-4);
+  background: var(--surface-000); border: 1px solid var(--line); border-radius: var(--radius-md);
+}
+.tf-decision__icon {
+  flex: none; width: 48px; height: 48px; box-sizing: border-box; border-radius: var(--radius-md);
+  display: flex; align-items: center; justify-content: center;
+  background: var(--tile-teal-subtle); color: var(--brand-strong); border-bottom: 2px solid var(--grout);
+}
+.tf-decision__icon.is-alarm { background: var(--status-no-subtle); color: var(--status-no); }
+.tf-decision__body { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.tf-decision__body h3 { margin: 0; color: var(--ink); }
+.tf-decision__body p { margin: 0; color: var(--ink-muted); }
+/* The ghost button's label lines up with the text above it (cancel the sm button's side padding). */
+.tf-decision__body .md-btn { margin-inline-start: calc(-1 * var(--space-3)); }
+
+/* Charts */
+.tf-chart { display: block; width: 100%; height: auto; }
+.tf-chart__ax { font: 600 12px/16px var(--font-text); fill: var(--ink-muted); }
+.tf-chart__axs { font: 700 12px/16px var(--font-text); fill: var(--ink); }
+.tf-legend { display: flex; gap: var(--space-3); }
+.tf-legend__item { display: flex; align-items: center; gap: var(--space-1); color: var(--ink); }
+.tf-legend__swatch { width: 16px; height: 3px; border-radius: 2px; }
+.tf-cols { display: flex; flex-direction: column; gap: var(--space-2); }
+.tf-cols__brackets { display: grid; gap: var(--space-2); }
+.tf-cols__bracket { border-top: 2px solid var(--ink-muted); padding-top: var(--space-1); color: var(--ink); text-align: center; }
+.tf-cols__plot { height: 196px; display: flex; align-items: flex-end; gap: var(--space-2); border-bottom: 1px solid var(--line-strong); }
+.tf-cols__col { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; }
+.tf-cols__col .caption { white-space: nowrap; }
+.tf-cols__bar { background: var(--chart-1); border-radius: 4px 4px 0 0; }
+.tf-cols__labels { display: grid; gap: var(--space-2); text-align: center; color: var(--ink-muted); }
+
+/* Interactive charts: hover or arrow keys show a month's values in a tooltip (TrendsCharts.tsx) */
+.tf-ichart { position: relative; border-radius: var(--radius-sm); outline: none; touch-action: pan-y; }
+.tf-ichart:focus-visible { box-shadow: 0 0 0 2px var(--surface-000), 0 0 0 4px var(--brand-strong); }
+.tf-cols__plot { position: relative; }
+.tf-cols__col { cursor: default; }
+.tf-cols__bar { transition: opacity 120ms ease; }
+.tf-cols.is-active .tf-cols__bar { opacity: 0.4; }
+.tf-cols.is-active .tf-cols__col.is-active .tf-cols__bar { opacity: 1; }
+.tf-cols__label.is-active { color: var(--ink); font-weight: 700; }
+.tf-tip {
+  position: absolute; z-index: var(--z-tooltip); pointer-events: none;
+  transform: translate(-50%, calc(-100% - 12px));
+  width: max-content; min-width: 160px; max-width: 300px; padding: var(--space-2) var(--space-3);
+  background: var(--surface-000); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-overlay); display: flex; flex-direction: column; gap: 2px; white-space: nowrap;
+}
+.tf-tip.is-start { transform: translate(-16px, calc(-100% - 12px)); }
+.tf-tip.is-end { transform: translate(calc(-100% + 16px), calc(-100% - 12px)); }
+.tf-tip.is-above-anchor { transform: translateX(-50%); }
+.tf-tip.is-above-anchor.is-start { transform: translateX(-16px); }
+.tf-tip.is-above-anchor.is-end { transform: translateX(calc(-100% + 16px)); }
+.tf-tip__title { color: var(--ink); }
+.tf-tip__row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); }
+.tf-tip__label { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--ink-muted); }
+.tf-tip__swatch { width: 10px; height: 3px; border-radius: 2px; }
+.tf-tip__note { color: var(--ink-muted); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .tf-cols__bar { transition: none; } }
+.tf-legend__toggle { appearance: none; background: none; border: 0; padding: 2px var(--space-1); margin: -2px calc(-1 * var(--space-1)); border-radius: var(--radius-sm); cursor: pointer; }
+.tf-legend__toggle:hover { background: var(--surface-100); }
+.tf-legend__toggle.is-off { color: var(--ink-muted); text-decoration: line-through; }
+.tf-legend__toggle.is-off .tf-legend__swatch { opacity: 0.35; }
+
+/* Facts under the category table */
+.tf-facts { margin: 0; padding-top: var(--space-2); border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: var(--space-2); }
+.tf-facts > div { display: flex; justify-content: space-between; gap: var(--space-2); }
+.tf-facts dt { color: var(--ink-muted); }
+.tf-facts dd { margin: 0; color: var(--ink); font-variant-numeric: tabular-nums; }
+
+/* From ticket to doc page */
+/* (tf-fig, not tf-figure: that name is the rich-text editor's image block.) */
+.tf-figs { display: flex; flex-direction: column; gap: var(--space-3); }
+.tf-fig { display: flex; flex-direction: column; gap: var(--space-1); }
+.tf-fig__value { display: flex; align-items: baseline; gap: var(--space-1); color: var(--ink); }
+.tf-figs__foot { padding-top: var(--space-3); border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: var(--space-2); }
+
+/* Tables: 36px rows, sideways scroll in their own box */
+.tf-t td, .tf-t th { height: 36px; }
+.tf-t--wide { min-width: 880px; }
+.tf-t .tf-t__rowhead { font-weight: 400; color: var(--ink); background: none; text-align: left; border-bottom: 1px solid var(--line); }
+.tf-t tbody tr:last-child .tf-t__rowhead { border-bottom: 0; }
+.tf-t td.is-mono, .tf-t .data { font-variant-numeric: tabular-nums; }
+.tf-link { color: var(--brand-strong); }
+.tf-link:hover { color: var(--ink); }
+.tf-bar { display: flex; align-items: center; gap: var(--space-2); }
+.tf-bar > .tf-bar { flex: 1; min-width: 0; }
+.tf-bar__track { flex: 1; height: 8px; background: var(--surface-200); border-radius: 4px; position: relative; }
+.tf-bar__fill { height: 100%; border-radius: 4px; }
+.tf-bar__tick { position: absolute; top: -4px; width: 2px; height: 16px; background: var(--ink); }
+.tf-bar__value { flex: none; text-align: right; }
+.tf-flag { display: flex; }
+.tf-topic { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+
+/* ── Internal dashboard › Escalations (src/app/(app)/admin/internal-dashboard/escalations) ──────────
+   A report page in the Trends layout: reuses the tf-trends / tf-sec / tf-card / tf-bar rules above. */
+.tf-trends__stats--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1279px) { .tf-trends__stats--4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 479px) { .tf-trends__stats--4 { grid-template-columns: minmax(0, 1fr); } }
+.tf-legend__swatch--box { width: 10px; height: 10px; border-radius: 2px; }
+.tf-legend__swatch--hollow { background: none; box-shadow: inset 0 0 0 1.5px var(--ink-muted); }
+.tf-t--esc { min-width: 640px; }
+.tf-sub { margin: 0; color: var(--ink); }
+.tf-card__foot { padding-top: var(--space-3); border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: var(--space-2); }
+.tf-ulink { color: var(--brand-strong); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.tf-ulink:hover { text-decoration-thickness: 2px; }
+/* An inline text button that reads as a link inside a footnote ("See all 20"). */
+.tf-textlink {
+  appearance: none; background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; cursor: pointer;
+  text-decoration: underline; text-underline-offset: 3px;
+}
+.tf-textlink:hover { color: var(--ink); }
+.tf-textlink:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-sm); }
+
+/* Label · bar · "count · share" rows */
+.tf-hbars { margin: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.tf-hbars__row { display: grid; align-items: center; column-gap: var(--space-3); }
+.tf-hbars--md { gap: var(--space-2); }
+.tf-hbars--md .tf-hbars__row { grid-template-columns: minmax(7rem, 40%) minmax(0, 1fr) auto; min-height: 20px; }
+.tf-hbars--md .tf-bar__track { height: 12px; border-radius: 3px; }
+.tf-hbars--md .tf-bar__fill { border-radius: 3px; }
+.tf-hbars--lg { gap: var(--space-3); }
+.tf-hbars--lg .tf-hbars__row { grid-template-columns: 6.5rem minmax(0, 1fr) auto; column-gap: var(--space-3); }
+.tf-hbars--lg .tf-bar__track { height: 16px; border-radius: 3px; }
+.tf-hbars--lg .tf-bar__fill { border-radius: 3px; }
+.tf-hbars__row dt { margin: 0; color: var(--ink); }
+.tf-hbars__row dd { display: contents; }
+.tf-hbars__value { display: inline-flex; justify-content: flex-end; white-space: pre; color: var(--ink); font-variant-numeric: tabular-nums; padding-inline-start: var(--space-1); }
+.tf-hbars__n { display: inline-block; text-align: right; }
+.tf-hbars__p { display: inline-block; width: 4ch; text-align: right; }
+
+/* Age of the open queue: one stacked bar and its keys */
+.tf-stack { display: flex; gap: 2px; height: 40px; border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-200); }
+.tf-stack__seg { height: 100%; }
+.tf-keys { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0; padding: 0; list-style: none; }
+.tf-keys li { display: flex; align-items: center; gap: var(--space-1); color: var(--ink); }
+
+/* ── Internal dashboard › Engineers (src/app/(app)/admin/internal-dashboard/engineers) ──────────
+   A report page in the Trends layout: reuses the tf-trends / tf-sec / tf-card / tf-bar / tf-stack rules above. */
+.tf-grid--2-3 { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+@media (max-width: 1100px) { .tf-grid--2-3 { grid-template-columns: minmax(0, 1fr); } }
+.tf-legend__swatch--dot { width: 10px; height: 10px; border-radius: 50%; }
+
+/* Who handles the tickets: swatch, name, count, share */
+.tf-shares { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-2); }
+.tf-shares li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto 6ch; align-items: center; column-gap: var(--space-3); color: var(--ink); }
+.tf-shares__n, .tf-shares__p { text-align: right; font-variant-numeric: tabular-nums; }
+.tf-shares__p { padding-inline-start: var(--space-2); }
+
+/* Speed vs escalation */
+.tf-speed__name { font: 700 12px/16px var(--font-text); fill: var(--ink); }
+.tf-speed__detail { font: 500 12px/16px var(--font-text); fill: var(--ink-muted); }
+.tf-speed__team { font: 600 12px/16px var(--font-text); fill: var(--ink); }
+/* A card-coloured outline under the glyphs keeps chart text legible where it crosses a bubble or a line. */
+.tf-speed__halo { paint-order: stroke; stroke: var(--surface-000); stroke-width: 3px; stroke-linejoin: round; }
+.tf-speed__bubble, .tf-speed__label { transition: opacity 120ms ease; }
+@media (prefers-reduced-motion: reduce) { .tf-speed__bubble, .tf-speed__label { transition: none; } }
+
+/* Scorecard */
+.tf-t--eng { min-width: 760px; }
+.md-table tbody tr.is-clickable:hover .tf-t__rowhead { background: var(--surface-100); }
+.md-table tbody tr.is-selected .tf-t__rowhead { background: var(--tile-teal-subtle); }
+.tf-t__other .tf-bar__track { opacity: 0.6; }
+.tf-rowbtn {
+  appearance: none; background: none; border: 0; padding: 0; margin: 0; font: inherit; text-align: left; cursor: pointer;
+  color: var(--brand-strong); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px;
+}
+.tf-rowbtn:hover { text-decoration-thickness: 2px; }
+.tf-rowbtn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-sm); }
+.tf-split { display: flex; overflow: hidden; }
+.tf-split > div { height: 100%; flex: none; }
+.tf-counts { display: inline-flex; white-space: pre; }
+.tf-counts > span { display: inline-block; text-align: right; }
+
+/* ── Internal dashboard › Partners (src/app/(app)/admin/internal-dashboard/partners) ──────────
+   A report page in the Trends layout: reuses the tf-trends / tf-sec / tf-card / tf-t / tf-legend rules above.
+   The bar layout (tf-own, tf-pbars) is inline in PartnersView; only row height lives here. */
+.tf-t--ptn td { height: 44px; }
+
+/* Engineer detail: four tiles under the scorecard */
+.tf-detail__tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
+@media (max-width: 1023px) { .tf-detail__tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 479px) { .tf-detail__tiles { grid-template-columns: minmax(0, 1fr); } }
+.tf-detail__tile { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; padding: var(--space-3) var(--space-4); background: var(--surface-100); border-radius: var(--radius-md); }
+.tf-detail__label, .tf-detail__value { color: var(--ink); }
+.tf-detail__vs { margin: 0; color: var(--ink); }
+.tf-mix { display: flex; gap: 2px; height: 12px; margin: var(--space-2) 0 var(--space-1); border-radius: 3px; overflow: hidden; background: var(--surface-200); }
+.tf-mix > div { height: 100%; }
+
+/* ── Ticket page (src/app/(app)/tickets/[id]/page.tsx) ─────────────────────────────────────────────────
+   Two columns on wide screens: the work (status card, description, solution, attachments) and the context. */
+.tf-ticket { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-items: start; }
+@media (min-width: 1024px) { .tf-ticket { grid-template-columns: minmax(0, 1fr) 376px; } }
+.tf-ticket__col { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.tf-ticket__title { font: var(--text-heading-lg); color: var(--ink); margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 639px) { .tf-ticket__title { font: var(--text-heading-md); } }
+/* Label / value rows of the side cards (dt / dd pairs straight in the grid). */
+.tf-kv { display: grid; grid-template-columns: 136px minmax(0, 1fr); gap: var(--space-2) var(--space-3); margin: 0; }
+.tf-kv dt { color: var(--ink-muted); font: var(--text-body-sm); padding-top: 1px; }
+.tf-kv dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+
+/* Day strip: one cell per business day, the date under it. Kinds: empty · teal · strong · sand · flag. */
+.tf-strip { display: flex; gap: var(--space-1); list-style: none; margin: 0; padding: 0 0 2px; overflow-x: auto; }
+.tf-strip__day { flex: 1 1 0; min-width: 56px; display: flex; flex-direction: column; gap: 6px; }
+.tf-strip__day--gap { flex: 0 0 40px; min-width: 40px; }
+.tf-strip__cell {
+  height: 40px; display: flex; align-items: center; justify-content: center; padding: 0 var(--space-1);
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
+  font: var(--text-caption); font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tf-strip__day--gap .tf-strip__cell { border-style: dashed; color: var(--ink-muted); }
+.tf-strip__date { text-align: center; font: var(--text-caption); color: var(--ink-muted); }
+.tf-strip__day--today .tf-strip__date { color: var(--ink); font-weight: 700; }
+.tf-strip__day--today .tf-strip__cell { border: 2px solid var(--ink); }
+.tf-kind--empty { background: var(--surface-000); border-color: var(--line); }
+.tf-kind--teal { background: var(--tile-teal-subtle); }
+.tf-kind--strong { background: var(--tile-teal); border-color: var(--tile-teal); color: var(--on-tile-teal); }
+.tf-kind--sand { background: var(--surface-200); }
+.tf-kind--flag { background: var(--status-no-subtle); border-color: var(--status-no); color: var(--status-no); }
+.tf-strip__day--today .tf-kind--flag { border-color: var(--status-no); }
+.tf-daylegend { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); list-style: none; margin: 0; padding: 0; }
+.tf-daylegend li { display: inline-flex; align-items: center; gap: 6px; font: var(--text-caption); font-weight: 600; color: var(--ink); }
+.tf-daylegend__swatch { width: 12px; height: 12px; border: 1px solid var(--line-strong); border-radius: 2px; }
+.tf-daylegend__swatch.tf-kind--flag { border-color: var(--status-no); }
+
+/* L2 scale: 0 → max business days, three zones, a marker for today. */
+.tf-scale__track { position: relative; height: 40px; }
+.tf-scale__zone { position: absolute; top: 0; bottom: 0; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.tf-scale__marker { position: absolute; top: -6px; bottom: -6px; width: 3px; margin-left: -1px; background: var(--ink); border-radius: 2px; }
+.tf-scale__ticks { position: relative; height: 20px; margin-top: 6px; }
+.tf-scale__tick { position: absolute; top: 0; transform: translateX(-50%); font: var(--text-caption); color: var(--ink-muted); white-space: nowrap; }
+.tf-scale__tick[data-edge="start"] { transform: none; }
+.tf-scale__tick[data-edge="end"] { transform: translateX(-100%); }
+.tf-scale__tick--today { color: var(--ink); font-weight: 700; }

@@ -1,7 +1,8 @@
 'use client'
 
-import { useState, useRef, useCallback } from 'react'
+import { useState, useCallback, useRef } from 'react'
 import { useRouter } from 'next/navigation'
+import { Button, Card, Dialog, FileDrop, formatBytes, useToast, type DropFile } from '@mdesign-solutions/ui'
 
 interface Attachment {
   id: string
@@ -16,38 +17,48 @@ interface Attachment {
 const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 const MAX_MB = 10
 
+/**
+ * edit: the drop zone is open (open tickets).
+ * compact: solved, files can still be added until it closes; a button instead of the drop zone.
+ * readonly: closed; the images can be viewed, nothing is added or deleted.
+ */
+export type AttachmentsMode = 'edit' | 'compact' | 'readonly'
+
 export default function TicketAttachments({
   ticketId,
   initialAttachments,
+  mode = 'edit',
 }: {
   ticketId: string
   initialAttachments: Attachment[]
+  mode?: AttachmentsMode
 }) {
   const router = useRouter()
+  const { toast } = useToast()
   const [attachments, setAttachments] = useState(initialAttachments)
   const [uploading, setUploading] = useState(false)
-  const [uploadProgress, setUploadProgress] = useState(0)
-  const [error, setError] = useState<string | null>(null)
+  // The file being uploaded (with progress) or the last one that failed (with its error).
+  const [current, setCurrent] = useState<DropFile | null>(null)
   const [lightbox, setLightbox] = useState<Attachment | null>(null)
   const [deleting, setDeleting] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<Attachment | null>(null)
-  const [dragging, setDragging] = useState(false)
-  const inputRef = useRef<HTMLInputElement>(null)
+  const pickRef = useRef<HTMLInputElement>(null)
+  const canAdd = mode !== 'readonly'
 
   const uploadFile = useCallback(async (file: File) => {
-    setError(null)
+    setCurrent(null)
 
     if (!ALLOWED_TYPES.includes(file.type)) {
-      setError('Only PNG, JPG, GIF and WebP images are allowed.')
+      setCurrent({ name: file.name, size: file.size, error: 'Only PNG, JPG, GIF and WebP images are allowed.' })
       return
     }
     if (file.size > MAX_MB * 1024 * 1024) {
-      setError(`File is too large. Maximum size is ${MAX_MB}MB.`)
+      setCurrent({ name: file.name, size: file.size, error: `File is too large. Maximum size is ${MAX_MB}MB.` })
       return
     }
 
     setUploading(true)
-    setUploadProgress(0)
+    setCurrent({ name: file.name, size: file.size, progress: 0 })
 
     try {
       // 1. Get signed upload params from our API
@@ -70,10 +81,13 @@ export default function TicketAttachments({
 
       const xhr = new XMLHttpRequest()
       xhr.upload.onprogress = (e) => {
-        if (e.lengthComputable) setUploadProgress(Math.round(e.loaded / e.total * 100))
+        if (e.lengthComputable) {
+          const progress = Math.round(e.loaded / e.total * 100)
+          setCurrent({ name: file.name, size: file.size, progress })
+        }
       }
 
-      const uploadResult = await new Promise<any>((resolve, reject) => {
+      const uploadResult = await new Promise<{ secure_url: string; public_id: string; bytes: number }>((resolve, reject) => {
         xhr.onload = () => xhr.status === 200 ? resolve(JSON.parse(xhr.responseText)) : reject(new Error('Upload failed'))
         xhr.onerror = () => reject(new Error('Upload failed'))
         xhr.open('POST', `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`)
@@ -95,37 +109,39 @@ export default function TicketAttachments({
       })
       const attachment = await saveRes.json()
       setAttachments(a => [...a, attachment])
+      setCurrent(null)
+      toast({ tone: 'success', title: 'Image uploaded', message: file.name })
       router.refresh()
-    } catch (err: any) {
-      setError(err.message ?? 'Upload failed')
+    } catch (err) {
+      setCurrent({ name: file.name, size: file.size, error: err instanceof Error ? err.message : 'Upload failed' })
     } finally {
       setUploading(false)
-      setUploadProgress(0)
     }
-  }, [ticketId, router])
+  }, [ticketId, router, toast])
 
-  // Drag & drop
-  const onDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault()
-    setDragging(false)
-    const file = e.dataTransfer.files[0]
+  // Drop or browse (FileDrop): one file at a time, as before
+  const onFiles = useCallback((files: File[]) => {
+    const file = files[0]
     if (file) uploadFile(file)
   }, [uploadFile])
 
   // Paste from clipboard
   const onPaste = useCallback((e: React.ClipboardEvent) => {
+    if (!canAdd) return
     const file = Array.from(e.clipboardData.files)[0]
     if (file) uploadFile(file)
-  }, [uploadFile])
+  }, [uploadFile, canAdd])
 
   const handleDelete = async (att: Attachment) => {
     setDeleting(att.id)
-    await fetch(`/api/attachments/${att.id}`, { method: 'DELETE' })
+    const res = await fetch(`/api/attachments/${att.id}`, { method: 'DELETE' })
     setAttachments(a => a.filter(x => x.id !== att.id))
     setConfirmDelete(null)
     setDeleting(null)
     // Close lightbox if the deleted image was open
     if (lightbox?.id === att.id) setLightbox(null)
+    if (res.ok) toast({ tone: 'success', title: 'Image deleted', message: att.fileName })
+    else toast({ tone: 'danger', title: 'Image not deleted', message: `${att.fileName} could not be removed.` })
     router.refresh()
   }
 
@@ -136,123 +152,134 @@ export default function TicketAttachments({
   const thumbUrl = (url: string) =>
     url.replace('/upload/', '/upload/w_200,h_150,c_fill,q_auto,f_auto/')
 
+  const empty = attachments.length === 0
+  const emptyText = mode === 'readonly'
+    ? 'No files were attached.'
+    : mode === 'compact' ? 'Nothing was attached. You can still add files until the ticket closes.' : null
+
   return (
     <div onPaste={onPaste}>
-      {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-        <span style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--muted-foreground)' }}>
-          Attachments {attachments.length > 0 && `(${attachments.length})`}
-        </span>
-        <button
-          onClick={() => inputRef.current?.click()}
-          style={{ fontSize: 12, color: 'var(--primary)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 600 }}
-        >
-          + Add image
-        </button>
-        <input ref={inputRef} type="file" accept={ALLOWED_TYPES.join(',')} style={{ display: 'none' }}
-          onChange={e => { const f = e.target.files?.[0]; if (f) uploadFile(f); e.target.value = '' }} />
-      </div>
-
-      {/* Thumbnail grid */}
-      {attachments.length > 0 && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-          {attachments.map(att => (
-            <div key={att.id} style={{ position: 'relative', width: 80, height: 80, borderRadius: 8, overflow: 'hidden', border: '1px solid var(--border)', cursor: 'pointer', flexShrink: 0 }}
-              onClick={() => setLightbox(att)}>
-              <img src={thumbUrl(att.fileUrl)} alt={att.fileName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-              <div style={{ position: 'absolute', inset: 0, background: 'transparent', transition: 'background 0.15s' }}
-                onMouseEnter={e => (e.currentTarget.style.background = 'rgba(0,0,0,0.2)')}
-                onMouseLeave={e => (e.currentTarget.style.background = 'transparent')} />
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Drop zone */}
-      <div
-        onDragOver={e => { e.preventDefault(); setDragging(true) }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={onDrop}
-        onClick={() => !uploading && inputRef.current?.click()}
-        style={{
-          border: `2px dashed ${dragging ? 'var(--primary)' : 'var(--border)'}`,
-          borderRadius: 10, padding: '14px 16px', textAlign: 'center',
-          cursor: uploading ? 'not-allowed' : 'pointer',
-          background: dragging ? 'var(--accent-bg)' : 'transparent',
-          transition: 'all 0.15s',
-        }}
+      <Card
+        title={`Attachments${attachments.length > 0 ? ` (${attachments.length})` : ''}`}
+        titleAs="h2"
+        actions={mode === 'edit' && empty ? <span className="body-sm" style={{ color: 'var(--ink-muted)' }}>None yet</span> : undefined}
       >
-        {uploading ? (
-          <div>
-            <div style={{ fontSize: 12, color: 'var(--muted-foreground)', marginBottom: 6 }}>Uploading… {uploadProgress}%</div>
-            <div style={{ height: 4, background: 'var(--muted)', borderRadius: 2, overflow: 'hidden' }}>
-              <div style={{ height: '100%', width: `${uploadProgress}%`, background: 'var(--primary)', transition: 'width 0.2s', borderRadius: 2 }} />
+        <div className="flex flex-col gap-4">
+          {empty && emptyText && <p className="body-ui" style={{ color: 'var(--ink-muted)', margin: 0 }}>{emptyText}</p>}
+          {attachments.length > 0 && (
+            <ul className="flex flex-wrap gap-2" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+              {attachments.map(att => (
+                <li key={att.id}>
+                  <button
+                    type="button"
+                    onClick={() => setLightbox(att)}
+                    aria-label={`Open ${att.fileName}`}
+                    title={att.fileName}
+                    className="block w-20 h-20 overflow-hidden cursor-pointer hover:opacity-80"
+                    style={{ padding: 0, border: '1px solid var(--line)', borderRadius: 'var(--radius-sm)', background: 'var(--surface-200)' }}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element -- Cloudinary serves its own transformed thumbnails */}
+                    <img src={thumbUrl(att.fileUrl)} alt="" className="w-full h-full object-cover" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {mode === 'edit' && (
+            <FileDrop
+              accept={ALLOWED_TYPES.join(',')}
+              multiple={false}
+              disabled={uploading}
+              dropText="Drop an image here"
+              browseText="browse"
+              hint={`PNG, JPG, GIF or WebP, up to ${MAX_MB} MB. You can also paste a screenshot.`}
+              files={current ? [current] : []}
+              onFiles={onFiles}
+              onRemove={uploading ? undefined : () => setCurrent(null)}
+            />
+          )}
+
+          {mode === 'compact' && (
+            <div className="flex flex-col gap-2 items-start">
+              <input
+                ref={pickRef}
+                type="file"
+                accept={ALLOWED_TYPES.join(',')}
+                hidden
+                onChange={e => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  if (file) uploadFile(file)
+                }}
+              />
+              <Button variant="secondary" size="sm" iconStart="upload" loading={uploading} onClick={() => pickRef.current?.click()}>
+                Add an image
+              </Button>
+              {current?.error && <p className="body-sm" role="alert" style={{ color: 'var(--status-no)', margin: 0 }}>{current.error}</p>}
             </div>
-          </div>
-        ) : (
-          <p style={{ fontSize: 12, color: 'var(--muted-foreground)', margin: 0 }}>
-            Drop image here, click to browse, or <kbd style={{ fontSize: 11, padding: '1px 5px', border: '1px solid var(--border)', borderRadius: 3 }}>Ctrl+V</kbd> to paste
-            <br /><span style={{ fontSize: 11 }}>PNG, JPG, GIF, WebP · max {MAX_MB}MB</span>
-          </p>
-        )}
-      </div>
-
-      {error && (
-        <p style={{ fontSize: 12, color: '#dc2626', marginTop: 6 }}>{error}</p>
-      )}
-
-      {/* Lightbox */}
-      {lightbox && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 100, background: 'rgba(0,0,0,0.85)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}
-          onClick={() => setLightbox(null)}>
-          <div style={{ position: 'absolute', top: 16, right: 16, display: 'flex', gap: 8 }} onClick={e => e.stopPropagation()}>
-            <a href={downloadUrl(lightbox.fileUrl, lightbox.fileName)} download={lightbox.fileName}
-              style={{ padding: '7px 14px', borderRadius: 8, background: 'var(--primary)', color: '#fff', fontSize: 12, fontWeight: 600, textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 5 }}>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" />
-              </svg>
-              Download
-            </a>
-            <button onClick={() => setConfirmDelete(lightbox)}
-              style={{ padding: '7px 14px', borderRadius: 8, background: 'transparent', border: '1px solid #fca5a5', color: '#dc2626', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
-              Delete
-            </button>
-            <button onClick={() => setLightbox(null)}
-              style={{ padding: '7px 14px', borderRadius: 8, background: 'rgba(255,255,255,0.15)', border: 'none', color: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
-              ✕ Close
-            </button>
-          </div>
-          <img src={lightbox.fileUrl} alt={lightbox.fileName} onClick={e => e.stopPropagation()}
-            style={{ maxWidth: '90vw', maxHeight: '85vh', objectFit: 'contain', borderRadius: 8, boxShadow: '0 20px 60px rgba(0,0,0,0.5)' }} />
-          <p style={{ color: 'rgba(255,255,255,0.6)', fontSize: 11, marginTop: 10 }}>
-            {lightbox.fileName} {lightbox.fileSize ? `· ${(lightbox.fileSize / 1024).toFixed(0)}KB` : ''}
-          </p>
+          )}
         </div>
-      )}
+      </Card>
+
+      {/* Lightbox (hidden while its delete confirmation is open, shown again on Cancel) */}
+      <Dialog
+        open={!!lightbox && !confirmDelete}
+        size="lg"
+        title={<span className="font-mono">{lightbox?.fileName}</span>}
+        description={lightbox?.fileSize ? formatBytes(lightbox.fileSize) : undefined}
+        onClose={() => setLightbox(null)}
+        closeLabel="Close"
+        footer={lightbox && (
+          <>
+            <Button variant="secondary" onClick={() => setLightbox(null)}>
+              Close
+            </Button>
+            {canAdd && (
+              <Button variant="danger" iconStart="trash-2" onClick={() => setConfirmDelete(lightbox)}>
+                Delete
+              </Button>
+            )}
+            <Button variant="primary" iconStart="download" href={downloadUrl(lightbox.fileUrl, lightbox.fileName)}>
+              Download
+            </Button>
+          </>
+        )}
+      >
+        {lightbox && (
+          // eslint-disable-next-line @next/next/no-img-element -- full-size Cloudinary image
+          <img
+            src={lightbox.fileUrl}
+            alt={lightbox.fileName}
+            className="block mx-auto max-w-full object-contain"
+            style={{ maxHeight: '65vh', borderRadius: 'var(--radius-sm)' }}
+          />
+        )}
+      </Dialog>
 
       {/* Delete confirmation */}
-      {confirmDelete && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.5)' }}
-          onClick={() => setConfirmDelete(null)}>
-          <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 14, padding: '28px 32px', maxWidth: 400, width: '90%' }}
-            onClick={e => e.stopPropagation()}>
-            <h2 style={{ fontSize: 16, fontWeight: 700, margin: '0 0 8px' }}>Delete this image?</h2>
-            <p style={{ fontSize: 13, color: 'var(--muted-foreground)', margin: '0 0 20px' }}>
-              {confirmDelete.fileName} will be permanently removed from Cloudinary.
-            </p>
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-              <button onClick={() => setConfirmDelete(null)}
-                style={{ padding: '8px 18px', borderRadius: 8, background: 'var(--secondary)', border: '1px solid var(--border)', color: 'var(--foreground)', fontSize: 13, cursor: 'pointer' }}>
-                Cancel
-              </button>
-              <button onClick={() => handleDelete(confirmDelete)} disabled={deleting === confirmDelete.id}
-                style={{ padding: '8px 18px', borderRadius: 8, background: '#dc2626', border: 'none', color: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer', opacity: deleting === confirmDelete.id ? 0.7 : 1 }}>
-                {deleting === confirmDelete.id ? 'Deleting…' : 'Yes, delete'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <Dialog
+        open={!!confirmDelete}
+        size="sm"
+        title="Delete this image?"
+        description={confirmDelete && <><span className="font-mono">{confirmDelete.fileName}</span> will be permanently removed from Cloudinary.</>}
+        onClose={() => { if (!deleting) setConfirmDelete(null) }}
+        footer={confirmDelete && (
+          <>
+            <Button variant="secondary" onClick={() => setConfirmDelete(null)} disabled={deleting === confirmDelete.id}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              iconStart="trash-2"
+              onClick={() => handleDelete(confirmDelete)}
+              loading={deleting === confirmDelete.id}
+            >
+              Delete image
+            </Button>
+          </>
+        )}
+      />
     </div>
   )
 }

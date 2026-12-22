@@ -1,7 +1,25 @@
 'use client'
 
-import { useState, useTransition, useRef, useEffect } from 'react'
+import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
+import {
+  Alert,
+  Button,
+  Card,
+  Checkbox,
+  Combobox,
+  DatePicker,
+  Dialog,
+  MultiSelect,
+  Select,
+  TextField,
+  Textarea,
+  useToast,
+} from '@mdesign-solutions/ui'
+import { TICKET_STATUS_OPTIONS, URGENCY_OPTIONS } from '@/components/ui/TicketPills'
+import { ESCALATION_REASON_OPTIONS, isEscalationReason } from '@/lib/escalation-reasons'
+import { formatWeekdayDayMonth } from '@/lib/business-days'
+import { ON_HOLD_REASON, ON_HOLD_REASON_OPTIONS, isOnHoldReason } from '@/lib/on-hold-reasons'
 
 type TicketData = {
   id: string
@@ -17,6 +35,8 @@ type TicketData = {
   designPartner: string
   subcontractor: string | null
   description: string | null
+  onHoldReason: string | null
+  escalationReason: string | null
   canUserSolve: string
   documentationStatus: string
   documentations: { id: string; title: string }[]
@@ -26,6 +46,7 @@ type TicketData = {
   solutionTopic: string | null
   engineerId: string
   engineer: { id: string; name: string }
+  coEngineers: { id: string; name: string }[]
 }
 
 type Props = {
@@ -36,160 +57,69 @@ type Props = {
   issueTopics: string[]
   solutionTopics: string[]
   partners: string[]
+  /** ISO end of the reopen window when the ticket can be reopened now, else null. */
+  reopenUntil: string | null
+  /** Admin or the ticket's owner: may change the co-engineers. */
+  canManageCoEngineers: boolean
+  /** Active engineers and admins who can be co-engineers. */
+  coEngineerOptions: { id: string; name: string }[]
 }
+
+/** The data the edit dialog needs, without its open/close wiring (see TicketEditProvider). */
+export type TicketEditData = Props
+
+/** Fields that can carry a validation message. */
+type ErrorField = 'issueTopic' | 'actualEnd' | 'documentationStatus' | 'description' | 'designPartner' | 'onHoldReason' | 'escalationReason'
+
+const FORM_ID = 'ticket-edit-form'
+
+const CATEGORY_OPTIONS = [
+  { value: 'CATEGORY_1', label: 'Category 1' },
+  { value: 'CATEGORY_2', label: 'Category 2' },
+  { value: 'CATEGORY_3', label: 'Category 3' },
+]
+
+const ISSUE_TYPE_OPTIONS = [
+  { value: 'MARLIN_ISSUE', label: 'Marlin issue' },
+  { value: 'COMSOF_ISSUE', label: 'Comsof issue' },
+]
+
+/** The form offers Low / Medium / High only. */
+const URGENCY_FORM_OPTIONS = URGENCY_OPTIONS.filter(o => o.value !== 'NOT_SPECIFIED')
+
+const DOCUMENTATION_STATUS_OPTIONS = [
+  { value: 'ALREADY_EXISTS', label: 'Already exists' },
+  { value: 'NOT_NEEDED', label: 'Not needed' },
+  { value: 'WILL_CREATE', label: 'Will create' },
+  { value: 'CREATED', label: 'Created' },
+]
 
 function toDateInput(val: Date | string | null) {
   if (!val) return ''
   return new Date(val).toISOString().substring(0, 10)
 }
 
-const inputStyle: React.CSSProperties = {
-  width: '100%',
-  padding: '8px 12px',
-  borderRadius: '8px',
-  border: '1px solid var(--border)',
-  background: 'var(--input-bg, var(--card))',
-  color: 'var(--foreground)',
-  fontSize: '14px',
-  outline: 'none',
-  boxSizing: 'border-box',
+/** yyyy-mm-dd → a local Date (the DatePicker works in local days). */
+function isoToDate(iso: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null
 }
 
-const labelStyle: React.CSSProperties = {
-  display: 'block',
-  fontSize: '12px',
-  fontWeight: 600,
-  color: 'var(--muted-foreground)',
-  marginBottom: '4px',
-  textTransform: 'uppercase',
-  letterSpacing: '0.05em',
+/** A local Date → yyyy-mm-dd. */
+function dateToIso(d: Date | null): string {
+  if (!d) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
-function FormField({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <label style={labelStyle}>{label}</label>
-      {children}
-    </div>
-  )
-}
-
-function SearchableMultiSelect({
-  value,
-  onChange,
-  options,
-  placeholder = 'Select…',
-}: {
-  value: string[]
-  onChange: (values: string[]) => void
-  options: { value: string; label: string }[]
-  placeholder?: string
-}) {
-  const [open, setOpen] = useState(false)
-  const [search, setSearch] = useState('')
-  const containerRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    function close(e: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
-  }, [])
-
-  const toggle = (val: string) =>
-    onChange(value.includes(val) ? value.filter(x => x !== val) : [...value, val])
-
-  const filtered = options.filter(o =>
-    o.label.toLowerCase().includes(search.toLowerCase())
-  )
-
-  const selectedLabels = options.filter(o => value.includes(o.value)).map(o => o.label)
-  const displayText = selectedLabels.length === 0
-    ? placeholder
-    : selectedLabels.length <= 2
-      ? selectedLabels.join(', ')
-      : `${selectedLabels.slice(0, 2).join(', ')} +${selectedLabels.length - 2}`
-
-  return (
-    <div ref={containerRef} style={{ position: 'relative' }}>
-      <button
-        type="button"
-        onClick={() => { setOpen(o => !o); if (!open) setSearch('') }}
-        style={{ ...inputStyle, textAlign: 'left', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
-      >
-        <span style={{
-          color: value.length > 0 ? 'var(--foreground)' : 'var(--muted-foreground)',
-          overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1,
-        }}>
-          {displayText}
-        </span>
-        <svg style={{ flexShrink: 0 }} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <polyline points="6 9 12 15 18 9" />
-        </svg>
-      </button>
-
-      {open && (
-        <div style={{
-          position: 'absolute', zIndex: 100, top: '100%', left: 0, right: 0, marginTop: '4px',
-          background: 'var(--card)', border: '1px solid var(--border)', borderRadius: '8px',
-          boxShadow: '0 4px 20px rgba(0,0,0,0.15)', minWidth: '200px',
-        }}>
-          <div style={{ padding: '8px', borderBottom: '1px solid var(--border)' }}>
-            <input
-              autoFocus
-              type="text"
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              placeholder="Search…"
-              style={{ ...inputStyle, padding: '6px 10px', fontSize: '13px' }}
-              onFocus={e => (e.target.style.borderColor = 'var(--primary)')}
-              onBlur={e => (e.target.style.borderColor = 'var(--border)')}
-            />
-          </div>
-          <div style={{ maxHeight: '210px', overflowY: 'auto' }}>
-            {filtered.length === 0 ? (
-              <p style={{ padding: '10px 12px', fontSize: '13px', color: 'var(--muted-foreground)', margin: 0 }}>No results</p>
-            ) : filtered.map(opt => (
-              <label
-                key={opt.value}
-                style={{
-                  display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px',
-                  cursor: 'pointer', fontSize: '14px', color: 'var(--foreground)',
-                  background: value.includes(opt.value) ? 'var(--accent-bg)' : 'transparent',
-                }}
-                onMouseEnter={e => {
-                  if (!value.includes(opt.value))
-                    (e.currentTarget as HTMLElement).style.background = 'var(--muted)'
-                }}
-                onMouseLeave={e => {
-                  (e.currentTarget as HTMLElement).style.background =
-                    value.includes(opt.value) ? 'var(--accent-bg)' : 'transparent'
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={value.includes(opt.value)}
-                  onChange={() => toggle(opt.value)}
-                  style={{ accentColor: 'var(--primary)', width: '16px', height: '16px', flexShrink: 0 }}
-                />
-                {opt.label}
-              </label>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  )
-}
-
-export default function TicketEditForm({ ticket, documentations, engineers, popZones, issueTopics, solutionTopics, partners }: Props) {
+/** The "Edit ticket" dialog. Mounted only while open, so every open starts from the ticket as saved. */
+export default function TicketEditForm({ ticket, documentations, engineers, popZones, issueTopics, solutionTopics, partners, reopenUntil, canManageCoEngineers, coEngineerOptions, onClose }: Props & { onClose: () => void }) {
   const router = useRouter()
-  const [open, setOpen] = useState(false)
+  const { toast } = useToast()
+  const setOpen = (open: false) => { if (!open) onClose() }
   const [isPending, startTransition] = useTransition()
   const [error, setError] = useState<string | null>(null)
+  const [errorField, setErrorField] = useState<ErrorField | null>(null)
 
   const [form, setForm] = useState({
     ticketNumber: ticket.ticketNumber,
@@ -203,6 +133,8 @@ export default function TicketEditForm({ ticket, documentations, engineers, popZ
     designPartner: ticket.designPartner,
     subcontractor: ticket.subcontractor ?? '',
     description: ticket.description ?? '',
+    onHoldReason: ticket.onHoldReason ?? '',
+    escalationReason: ticket.escalationReason ?? '',
     canUserSolve: ticket.canUserSolve,
     documentationStatus: ticket.documentationStatus,
     isValidTicket: ticket.isValidTicket,
@@ -210,7 +142,7 @@ export default function TicketEditForm({ ticket, documentations, engineers, popZ
     engineerId: ticket.engineerId,
   })
 
-  // Multi-select state (arrays)
+  // Multi-select state (arrays); sent comma-joined, as before.
   const [selectedPopZones, setSelectedPopZones] = useState<string[]>(() =>
     ticket.popZone ? ticket.popZone.split(', ').filter(Boolean) : []
   )
@@ -223,14 +155,21 @@ export default function TicketEditForm({ ticket, documentations, engineers, popZ
   const [selectedDocumentations, setSelectedDocumentations] = useState<string[]>(() =>
     ticket.documentations.map(d => d.id)
   )
+  const [selectedCoEngineers, setSelectedCoEngineers] = useState<string[]>(() => ticket.coEngineers.map(c => c.id))
 
   function set(field: string, value: string | boolean) {
     setForm(prev => ({ ...prev, [field]: value }))
   }
 
+  function fail(field: ErrorField, message: string) {
+    setErrorField(field)
+    setError(message)
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setError(null)
+    setErrorField(null)
     startTransition(async () => {
       try {
         const body: Record<string, unknown> = {
@@ -243,14 +182,24 @@ export default function TicketEditForm({ ticket, documentations, engineers, popZ
           issueTopic: selectedIssueTopics.join(', ') || undefined,
           solutionTopic: selectedSolutionTopics.join(', ') || undefined,
           documentationIds: selectedDocumentations,
+          onHoldReason: form.onHoldReason || undefined,
+          escalationReason: form.escalationReason || undefined,
+          // Only admins and the owner may send it; the owner is never their own co-engineer.
+          ...(canManageCoEngineers ? { coEngineerIds: selectedCoEngineers.filter(i => i !== form.engineerId) } : {}),
         }
 
         const isDone = form.status === 'DONE' || form.status === 'DONE_BY_L2'
         const isOnHold = form.status === 'ON_HOLD'
-        if (isDone && !body.issueTopic) { setError('Issue Topic is required when status is Done.'); return }
-        if (isDone && !body.actualEnd) { setError('Actual End date is required when status is Done.'); return }
-        if (isDone && (!body.documentationStatus || body.documentationStatus === 'UNKNOWN')) { setError('Documentation Status is required when status is Done.'); return }
-        if (isOnHold && !form.description?.trim()) { setError('Description is required to justify why the ticket is On Hold.'); return }
+        const isEscalated = form.status === 'ESCALATED_TO_L2'
+        // Was enforced by the native required <select>; the Combobox has no native required check.
+        if (!form.designPartner) { fail('designPartner', 'Design Partner is required.'); return }
+        if (isDone && !body.issueTopic) { fail('issueTopic', 'Issue Topic is required when status is Done.'); return }
+        if (isDone && !body.actualEnd) { fail('actualEnd', 'Actual End date is required when status is Done.'); return }
+        if (isDone && (!body.documentationStatus || body.documentationStatus === 'UNKNOWN')) { fail('documentationStatus', 'Documentation Status is required when status is Done.'); return }
+        if (isOnHold && !isOnHoldReason(form.onHoldReason)) { fail('onHoldReason', 'Choose why the ticket is on hold.'); return }
+        // Only when the ticket enters L2: editing other fields of a ticket already at L2 is never blocked.
+        if (isEscalated && ticket.status !== 'ESCALATED_TO_L2' && !isEscalationReason(form.escalationReason)) { fail('escalationReason', 'Choose why the ticket is escalated to L2.'); return }
+        if (isOnHold && !form.description?.trim()) { fail('description', 'Description is required to justify why the ticket is On Hold.'); return }
         const res = await fetch(`/api/tickets/${ticket.id}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
@@ -258,288 +207,287 @@ export default function TicketEditForm({ ticket, documentations, engineers, popZ
         })
         if (!res.ok) {
           const data = await res.json().catch(() => ({}))
-          setError(data.error ?? 'Failed to update ticket')
+          toast({ tone: 'danger', title: 'Ticket not saved', message: data.error ?? 'Failed to update ticket' })
           return
         }
         setOpen(false)
+        toast({ tone: 'success', title: 'Ticket saved', message: `${form.ticketNumber} is up to date.` })
         router.refresh()
       } catch {
-        setError('Network error')
+        toast({ tone: 'danger', title: 'Ticket not saved', message: 'Network error' })
       }
     })
   }
 
-  const popZoneOpts = popZones.map(z => ({ value: z, label: z }))
-  const issueTopicOpts = issueTopics.map(t => ({ value: t, label: t }))
-  const solutionTopicOpts = solutionTopics.map(t => ({ value: t, label: t }))
-  const documentationOpts = documentations.map(d => ({ value: d.id, label: d.title + (d.section ? ` — ${d.section}` : '') }))
+  const isDoneStatus = form.status === 'DONE' || form.status === 'DONE_BY_L2'
+  const isOnHold = form.status === 'ON_HOLD'
+  const isEscalated = form.status === 'ESCALATED_TO_L2'
+  const requiredWhenDone = isDoneStatus ? 'Required when status is Done' : undefined
+  const fieldError = (field: ErrorField) => (errorField === field ? error ?? undefined : undefined)
+
+  const missingJiraLink = form.status === 'ESCALATED_TO_L2' && !form.description?.includes('atlassian.net')
+    ? 'A Jira link (atlassian.net) is required when escalating to L2.'
+    : undefined
+
+  // Reopened is offered only while the ticket can be reopened (or when it already is Reopened).
+  const canReopenNow = reopenUntil !== null
+  const statusOptions = TICKET_STATUS_OPTIONS.filter(o => o.value !== 'REOPENED' || canReopenNow || ticket.status === 'REOPENED')
+  const reopenHint = reopenUntil ? `Can be reopened until ${formatWeekdayDayMonth(new Date(reopenUntil))}` : undefined
+
+  const engineerOpts = engineers.map(eng => ({ value: eng.id, label: eng.name }))
+  // Current co-engineers stay listed even if their account was deactivated since; the owner is left out.
+  const coEngineerOpts = [
+    ...coEngineerOptions,
+    ...ticket.coEngineers.filter(c => !coEngineerOptions.some(o => o.id === c.id)),
+  ]
+    .filter(u => u.id !== form.engineerId)
+    .map(u => ({ value: u.id, label: u.name }))
+  const documentationOpts = documentations.map(d => ({
+    value: d.id,
+    label: d.title,
+    textValue: d.title + (d.section ? ` — ${d.section}` : ''),
+    description: d.section ?? undefined,
+  }))
 
   return (
     <>
-      <button
-        onClick={() => setOpen(true)}
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '6px',
-          padding: '8px 18px',
-          borderRadius: '8px',
-          background: 'var(--primary)',
-          color: '#fff',
-          fontWeight: 600,
-          fontSize: '14px',
-          border: 'none',
-          cursor: 'pointer',
-          flexShrink: 0,
-        }}
+      <Dialog
+        open
+        size="lg"
+        className="tf-dialog-scroll"
+        title={<>Edit ticket <span className="font-mono">{ticket.ticketNumber}</span></>}
+        onClose={() => setOpen(false)}
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" form={FORM_ID} variant="primary" iconStart="check" loading={isPending}>
+              Save changes
+            </Button>
+          </>
+        }
       >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-          <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-        </svg>
-        Edit
-      </button>
-
-      {open && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0,0,0,0.5)',
-            zIndex: 50,
-            display: 'flex',
-            alignItems: 'flex-start',
-            justifyContent: 'center',
-            overflowY: 'auto',
-            padding: '32px 16px',
-          }}
-          onClick={e => { if (e.target === e.currentTarget) setOpen(false) }}
-        >
-          <div
-            style={{
-              background: 'var(--card)',
-              border: '1px solid var(--border)',
-              borderRadius: '16px',
-              width: '100%',
-              maxWidth: '720px',
-              padding: '28px',
-              position: 'relative',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '24px' }}>
-              <h2 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--foreground)', margin: 0 }}>
-                Edit Ticket — {ticket.ticketNumber}
-              </h2>
-              <button
-                onClick={() => setOpen(false)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted-foreground)', padding: '4px' }}
-              >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-                </svg>
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmit}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '16px' }}>
-                <FormField label="Ticket Number">
-                  <input style={inputStyle} value={form.ticketNumber} onChange={e => set('ticketNumber', e.target.value)} required />
-                </FormField>
-                <FormField label="Engineer">
-                  <select style={inputStyle} value={form.engineerId} onChange={e => set('engineerId', e.target.value)}>
-                    {engineers.map(eng => <option key={eng.id} value={eng.id}>{eng.name}</option>)}
-                  </select>
-                </FormField>
-                <FormField label="Start Date">
-                  <input type="date" style={inputStyle} value={form.startDate} onChange={e => set('startDate', e.target.value)} required />
-                </FormField>
-                <FormField label="Estimated End">
-                  <input type="date" style={inputStyle} value={form.estimatedEnd} onChange={e => set('estimatedEnd', e.target.value)} />
-                </FormField>
-                <FormField label={(form.status === 'DONE' || form.status === 'DONE_BY_L2') ? 'Actual End *' : 'Actual End'}>
-                  <input type="date" style={inputStyle} value={form.actualEnd} onChange={e => set('actualEnd', e.target.value)} />
-                  {(form.status === 'DONE' || form.status === 'DONE_BY_L2') && !form.actualEnd && (
-                    <p style={{ fontSize: '11px', color: '#dc2626', marginTop: '3px' }}>Required when status is Done</p>
-                  )}
-                </FormField>
-                <FormField label="Status">
-                  <select style={inputStyle} value={form.status} onChange={e => {
-                    const s = e.target.value
-                    set('status', s)
-                    if ((s === 'DONE' || s === 'DONE_BY_L2') && !form.actualEnd) {
-                      set('actualEnd', new Date().toISOString().split('T')[0])
-                    }
-                  }}>
-                    {['NOT_YET_STARTED','IN_PROGRESS','ON_HOLD','DONE','DONE_BY_L2','ESCALATED_TO_L2'].map(s => (
-                      <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>
-                    ))}
-                  </select>
-                </FormField>
-                <FormField label="Urgency">
-                  <select style={inputStyle} value={form.urgency} onChange={e => set('urgency', e.target.value)}>
-                    {['LOW','MEDIUM','HIGH'].map(u => (
-                      <option key={u} value={u}>{u}</option>
-                    ))}
-                  </select>
-                </FormField>
-                <FormField label="Category">
-                  <select style={inputStyle} value={form.category} onChange={e => set('category', e.target.value)}>
-                    {['CATEGORY_1','CATEGORY_2','CATEGORY_3'].map(c => (
-                      <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>
-                    ))}
-                  </select>
-                </FormField>
-                <FormField label="Issue Type">
-                  <select style={inputStyle} value={form.issueType} onChange={e => set('issueType', e.target.value)}>
-                    {['MARLIN_ISSUE','COMSOF_ISSUE'].map(t => (
-                      <option key={t} value={t}>{t.replace(/_/g, ' ')}</option>
-                    ))}
-                  </select>
-                </FormField>
-                <FormField label="POP Zone">
-                  <SearchableMultiSelect
-                    value={selectedPopZones}
-                    onChange={setSelectedPopZones}
-                    options={popZoneOpts}
-                    placeholder="Select zones…"
-                  />
-                </FormField>
-                <FormField label="Design Partner">
-                  <select style={inputStyle} value={form.designPartner} onChange={e => set('designPartner', e.target.value)} required>
-                    <option value="" disabled>Select partner…</option>
-                    {partners.map(p => <option key={p} value={p}>{p}</option>)}
-                  </select>
-                </FormField>
-                <FormField label="Subcontractor">
-                  <select style={inputStyle} value={form.subcontractor} onChange={e => set('subcontractor', e.target.value)}>
-                    <option value="">None</option>
-                    {partners.map(p => <option key={p} value={p}>{p}</option>)}
-                  </select>
-                </FormField>
-                <FormField label="Can User Solve">
-                  <select style={inputStyle} value={form.canUserSolve} onChange={e => set('canUserSolve', e.target.value)}>
-                    {['YES','NO'].map(v => (
-                      <option key={v} value={v}>{v}</option>
-                    ))}
-                  </select>
-                </FormField>
-                <FormField label={(form.status === 'DONE' || form.status === 'DONE_BY_L2') ? 'Documentation Status *' : 'Documentation Status'}>
-                  <select style={inputStyle} value={form.documentationStatus} onChange={e => set('documentationStatus', e.target.value)}>
-                    {['ALREADY_EXISTS','NOT_NEEDED','WILL_CREATE','CREATED'].map(v => (
-                      <option key={v} value={v}>{v.replace(/_/g, ' ')}</option>
-                    ))}
-                  </select>
-                </FormField>
-                <FormField label={(form.status === 'DONE' || form.status === 'DONE_BY_L2') ? 'Issue Topic *' : 'Issue Topic'}>
-                  <SearchableMultiSelect
-                    value={selectedIssueTopics}
-                    onChange={setSelectedIssueTopics}
-                    options={issueTopicOpts}
-                    placeholder="Select issue topics…"
-                  />
-                </FormField>
-                <FormField label="Solution Topic">
-                  <SearchableMultiSelect
-                    value={selectedSolutionTopics}
-                    onChange={setSelectedSolutionTopics}
-                    options={solutionTopicOpts}
-                    placeholder="Select solution topics…"
-                  />
-                </FormField>
-              </div>
-
-              <div style={{ marginBottom: '16px' }}>
-                <FormField label="Documentation (Knowledge Base)">
-                  <SearchableMultiSelect
-                    value={selectedDocumentations}
-                    onChange={setSelectedDocumentations}
-                    options={documentationOpts}
-                    placeholder="Select documentation links…"
-                  />
-                </FormField>
-              </div>
-
-              <FormField label={form.status === 'ON_HOLD' ? 'Description *' : 'Description'}>
-                <textarea
-                  rows={5}
-                  style={{ ...inputStyle, resize: 'vertical' }}
-                  value={form.description}
-                  placeholder={form.status === 'ON_HOLD' ? 'Required: explain why this ticket is on hold…' : ''}
-                  onChange={e => set('description', e.target.value)}
+        <form id={FORM_ID} onSubmit={handleSubmit} className="flex flex-col gap-4">
+          <Card eyebrow="01" title="Basic info" titleAs="h3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <TextField
+                label="Ticket ID"
+                value={form.ticketNumber}
+                onChange={e => set('ticketNumber', e.target.value)}
+                required
+                style={{ fontFamily: 'var(--font-mono)' }}
+              />
+              <DatePicker
+                label="Start Date"
+                locale="en-GB"
+                required
+                value={isoToDate(form.startDate)}
+                onChange={d => set('startDate', dateToIso(d))}
+              />
+              <Select
+                label="Owner"
+                value={form.engineerId}
+                onChange={e => set('engineerId', e.target.value)}
+                options={engineerOpts}
+                hint="The engineer the ticket belongs to. To bring in help, add a co-engineer."
+              />
+              {canManageCoEngineers && (
+                <MultiSelect
+                  label="Co-engineers"
+                  optional
+                  options={coEngineerOpts}
+                  value={selectedCoEngineers.filter(i => i !== form.engineerId)}
+                  onChange={setSelectedCoEngineers}
+                  placeholder="Nobody else yet"
+                  hint="Engineers who work on the fix with the owner."
                 />
-                {form.status === 'ON_HOLD' && !form.description?.trim() && (
-                  <p style={{ fontSize: '11px', color: '#dc2626', marginTop: '3px' }}>Required to justify why the ticket is On Hold</p>
-                )}
-                {form.status === 'ESCALATED_TO_L2' && !form.description?.includes('atlassian.net') && (
-                  <p style={{ fontSize: '12px', color: '#dc2626', marginTop: '4px' }}>
-                    A Jira link (atlassian.net) is required when escalating to L2.
-                  </p>
-                )}
-              </FormField>
-
-              {/* Boolean flags */}
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', marginTop: '20px' }}>
-                {[
-                  { field: 'isValidTicket', label: 'Valid Ticket' },
-                  { field: 'isOutlier', label: 'Outlier' },
-                ].map(({ field, label }) => (
-                  <label key={field} style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '14px', color: 'var(--foreground)' }}>
-                    <input
-                      type="checkbox"
-                      checked={form[field as keyof typeof form] as boolean}
-                      onChange={e => set(field, e.target.checked)}
-                      style={{ width: '16px', height: '16px', accentColor: 'var(--primary)' }}
-                    />
-                    {label}
-                  </label>
-                ))}
-              </div>
-
-              {error && (
-                <div style={{ marginTop: '16px', padding: '10px 14px', borderRadius: '8px', background: '#fef2f2', color: '#dc2626', fontSize: '14px' }}>
-                  {error}
-                </div>
               )}
+              <Select
+                label="Category"
+                value={form.category}
+                onChange={e => set('category', e.target.value)}
+                options={CATEGORY_OPTIONS}
+              />
+              <Select
+                label="Issue Type"
+                value={form.issueType}
+                onChange={e => set('issueType', e.target.value)}
+                options={ISSUE_TYPE_OPTIONS}
+              />
+              <Select
+                label="Urgency"
+                optional
+                value={form.urgency}
+                onChange={e => set('urgency', e.target.value)}
+                options={URGENCY_FORM_OPTIONS}
+              />
+              <Select
+                label="Status"
+                value={form.status}
+                onChange={e => {
+                  const s = e.target.value
+                  set('status', s)
+                  if ((s === 'DONE' || s === 'DONE_BY_L2') && !form.actualEnd) {
+                    set('actualEnd', new Date().toISOString().split('T')[0])
+                  }
+                }}
+                options={statusOptions}
+                hint={reopenHint}
+              />
+              {isOnHold && (
+                <Select
+                  label="Why is it on hold?"
+                  value={form.onHoldReason}
+                  onChange={e => set('onHoldReason', e.target.value)}
+                  placeholder="Choose a reason"
+                  options={ON_HOLD_REASON_OPTIONS}
+                  hint={isOnHoldReason(form.onHoldReason) ? ON_HOLD_REASON[form.onHoldReason].hint : undefined}
+                  error={fieldError('onHoldReason')}
+                  required
+                />
+              )}
+              {isEscalated && (
+                <Select
+                  label="Escalation reason"
+                  value={form.escalationReason}
+                  onChange={e => set('escalationReason', e.target.value)}
+                  placeholder="Choose a reason"
+                  options={ESCALATION_REASON_OPTIONS}
+                  error={fieldError('escalationReason')}
+                  required
+                />
+              )}
+              <DatePicker
+                label="Estimated End"
+                locale="en-GB"
+                optional
+                value={isoToDate(form.estimatedEnd)}
+                onChange={d => set('estimatedEnd', dateToIso(d))}
+              />
+              <DatePicker
+                label="Actual End"
+                locale="en-GB"
+                optional={!isDoneStatus}
+                value={isoToDate(form.actualEnd)}
+                onChange={d => set('actualEnd', dateToIso(d))}
+                hint={requiredWhenDone}
+                error={fieldError('actualEnd')}
+              />
+            </div>
+          </Card>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '24px' }}>
-                <button
-                  type="button"
-                  onClick={() => setOpen(false)}
-                  style={{
-                    padding: '9px 18px',
-                    borderRadius: '8px',
-                    border: '1px solid var(--border)',
-                    background: 'transparent',
-                    color: 'var(--foreground)',
-                    fontSize: '14px',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isPending}
-                  style={{
-                    padding: '9px 22px',
-                    borderRadius: '8px',
-                    border: 'none',
-                    background: 'var(--primary)',
-                    color: '#fff',
-                    fontSize: '14px',
-                    fontWeight: 600,
-                    cursor: isPending ? 'not-allowed' : 'pointer',
-                    opacity: isPending ? 0.7 : 1,
-                  }}
-                >
-                  {isPending ? 'Saving…' : 'Save changes'}
-                </button>
+          <Card eyebrow="02" title="Location and partners" titleAs="h3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <MultiSelect
+                className="md:col-span-2"
+                label="POP Zone"
+                options={popZones}
+                value={selectedPopZones}
+                onChange={setSelectedPopZones}
+                placeholder="Select zones…"
+              />
+              <Combobox
+                label="Design Partner"
+                options={partners}
+                value={form.designPartner || null}
+                onChange={v => set('designPartner', v ?? '')}
+                placeholder="Select partner…"
+                error={fieldError('designPartner')}
+              />
+              <Combobox
+                label="Subcontractor"
+                optional
+                options={partners}
+                value={form.subcontractor || null}
+                onChange={v => set('subcontractor', v ?? '')}
+                placeholder="None"
+              />
+            </div>
+          </Card>
+
+          <Card eyebrow="03" title="Issue and solution" titleAs="h3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <MultiSelect
+                label="Issue Topic"
+                optional={!isDoneStatus}
+                options={issueTopics}
+                value={selectedIssueTopics}
+                onChange={setSelectedIssueTopics}
+                placeholder="Select issue topics…"
+                hint={requiredWhenDone}
+                error={fieldError('issueTopic')}
+              />
+              <MultiSelect
+                label="Solution Topic"
+                optional
+                options={solutionTopics}
+                value={selectedSolutionTopics}
+                onChange={setSelectedSolutionTopics}
+                placeholder="Select solution topics…"
+              />
+
+              <Textarea
+                className="md:col-span-2"
+                label="Description"
+                optional={!isOnHold}
+                rows={5}
+                value={form.description}
+                onChange={e => set('description', e.target.value)}
+                placeholder={isOnHold ? 'Required: add detail to the reason…' : 'Describe the issue in detail…'}
+                hint={isOnHold ? 'Adds detail to the reason. Required when on hold.' : undefined}
+                error={fieldError('description') ?? missingJiraLink}
+              />
+
+              <div className="flex items-center">
+                <Checkbox
+                  label="The user can solve it themselves"
+                  checked={form.canUserSolve === 'YES'}
+                  onChange={e => set('canUserSolve', e.target.checked ? 'YES' : 'NO')}
+                />
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+
+              <Select
+                label="Documentation"
+                value={form.documentationStatus}
+                onChange={e => set('documentationStatus', e.target.value)}
+                options={DOCUMENTATION_STATUS_OPTIONS}
+                hint={requiredWhenDone}
+                error={fieldError('documentationStatus')}
+              />
+
+              <MultiSelect
+                className="md:col-span-2"
+                label="Documentation (Knowledge Base)"
+                optional
+                options={documentationOpts}
+                value={selectedDocumentations}
+                onChange={setSelectedDocumentations}
+                placeholder="Select documentation links…"
+              />
+
+              <div className="md:col-span-2 flex flex-wrap gap-6">
+                <Checkbox
+                  label="Valid ticket"
+                  checked={form.isValidTicket}
+                  onChange={e => set('isValidTicket', e.target.checked)}
+                />
+                <Checkbox
+                  label="Outlier"
+                  checked={form.isOutlier}
+                  onChange={e => set('isOutlier', e.target.checked)}
+                />
+              </div>
+            </div>
+          </Card>
+
+          {error && (
+            <Alert tone="danger" title="Check the form" onClose={() => { setError(null); setErrorField(null) }}>
+              {error}
+            </Alert>
+          )}
+        </form>
+      </Dialog>
     </>
   )
 }

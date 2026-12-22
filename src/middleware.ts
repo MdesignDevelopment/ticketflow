@@ -29,12 +29,16 @@ export default auth((req) => {
     return NextResponse.redirect(loginUrl)
   }
 
-  // EXTERN users: dashboard only. EXTERN_PLUS: dashboard + internal dashboard.
+  // EXTERN users: dashboard + the Library's read-only Professional request page.
+  // EXTERN_PLUS: the same + internal dashboard.
   const role = (session.user as any)?.role
   if (role === 'EXTERN' || role === 'EXTERN_PLUS') {
     const allowed =
       nextUrl.pathname === '/dashboard' ||
       nextUrl.pathname.startsWith('/dashboard/partners') ||
+      nextUrl.pathname === '/library' ||
+      nextUrl.pathname === '/profile' ||
+      nextUrl.pathname.startsWith('/api/profile/') ||
       (role === 'EXTERN_PLUS' && nextUrl.pathname === '/admin/internal-dashboard') ||
       (role === 'EXTERN_PLUS' && nextUrl.pathname.startsWith('/api/admin/'))
     if (!allowed) {

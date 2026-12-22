@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma'
 import { auth } from '@/lib/auth'
 import { notFound } from 'next/navigation'
+import { statusLabel } from '@/components/ui/TicketPills'
 import PartnerDetailClient from './PartnerDetailClient'
 
 type MonthRow = { month: string; total: bigint; resolved: bigint }
@@ -66,10 +67,6 @@ export default async function PartnerDetailPage({
 
   if (totalTickets === 0) notFound()
 
-  const STATUS_LABELS: Record<string, string> = {
-    NOT_YET_STARTED: 'Not Started', IN_PROGRESS: 'In Progress', ON_HOLD: 'On Hold',
-    DONE: 'Done', DONE_BY_L2: 'Done (L2)', ESCALATED_TO_L2: 'Escalated',
-  }
   const URGENCY_ORDER = ['High', 'Medium', 'Low', 'Not Specified']
   const URGENCY_LABELS: Record<string, string> = { HIGH: 'High', MEDIUM: 'Medium', LOW: 'Low' }
   const CAN_FIX_LABELS: Record<string, string> = { YES: 'Yes', NO: 'No' }
@@ -86,7 +83,7 @@ export default async function PartnerDetailPage({
         totalTickets, resolvedCount, escalationCount, selfSolvableCount,
       }}
       byIssueTopic={byIssueTopic.map(d => ({ name: d.issueTopic ?? 'Other', value: d._count }))}
-      byStatus={byStatus.map(d => ({ name: STATUS_LABELS[d.status] ?? d.status, value: d._count }))}
+      byStatus={byStatus.map(d => ({ name: statusLabel(d.status), value: d._count }))}
       byUrgency={byUrgency
         .map(d => ({ name: URGENCY_LABELS[d.urgency] ?? d.urgency, value: d._count }))
         .sort((a, b) => URGENCY_ORDER.indexOf(a.name) - URGENCY_ORDER.indexOf(b.name))}

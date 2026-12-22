@@ -21,6 +21,7 @@ type MatrixRow = {
   subcontractor: string
   design_partner: string
   count: bigint
+  escalated: bigint
 }
 
 export async function GET(req: NextRequest) {
@@ -87,12 +88,13 @@ export async function GET(req: NextRequest) {
       ORDER BY total DESC
     `,
 
-    // Cross-table: subcontractor × design partner
+    // Cross-table: Subcontractor–design partner matrix
     prisma.$queryRaw<MatrixRow[]>`
       SELECT
         subcontractor,
         "designPartner"  AS design_partner,
-        COUNT(*)::bigint AS count
+        COUNT(*)::bigint AS count,
+        SUM(CASE WHEN status::text IN ('ESCALATED_TO_L2','DONE_BY_L2') THEN 1 ELSE 0 END)::bigint AS escalated
       FROM "Ticket"
       WHERE "isValidTicket" = true
         AND "archivedAt"   IS NULL
@@ -152,6 +154,7 @@ export async function GET(req: NextRequest) {
       subco:        r.subcontractor?.trim() || '(Blank)',
       designPartner: r.design_partner?.trim() || '(Blank)',
       count:         Number(r.count),
+      escalated:     Number(r.escalated),
     })),
   })
 }

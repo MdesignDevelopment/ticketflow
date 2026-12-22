@@ -2,6 +2,17 @@
 
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
+import {
+  Alert,
+  Button,
+  Dialog,
+  OverflowMenu,
+  PasswordField,
+  Select,
+  TextField,
+  useToast,
+} from '@mdesign-solutions/ui'
+import { ROLE_OPTIONS } from './roles'
 
 type User = {
   id: string
@@ -19,61 +30,60 @@ type Props = {
   user: User
 }
 
-const inputStyle: React.CSSProperties = {
-  width: '100%',
-  padding: '8px 12px',
-  borderRadius: '8px',
-  border: '1px solid var(--border)',
-  background: 'var(--input-bg, var(--card))',
-  color: 'var(--foreground)',
-  fontSize: '14px',
-  outline: 'none',
-  boxSizing: 'border-box',
-}
-
-const labelStyle: React.CSSProperties = {
-  display: 'block',
-  fontSize: '12px',
-  fontWeight: 600,
-  color: 'var(--muted-foreground)',
-  marginBottom: '4px',
-  textTransform: 'uppercase' as const,
-  letterSpacing: '0.05em',
-}
+const formFrom = (user: User) => ({
+  name: user.name,
+  email: user.email,
+  role: user.role,
+  engineerPrefix: user.engineerPrefix != null ? String(user.engineerPrefix) : '',
+  password: '',
+})
 
 export default function UserActions({ userId, userName, isActive, user }: Props) {
   const router = useRouter()
+  const { toast } = useToast()
   const [editOpen, setEditOpen] = useState(false)
+  const [confirmOpen, setConfirmOpen] = useState(false)
   const [isPending, startTransition] = useTransition()
   const [isToggling, setIsToggling] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [form, setForm] = useState({
-    name: user.name,
-    email: user.email,
-    role: user.role,
-    engineerPrefix: user.engineerPrefix != null ? String(user.engineerPrefix) : '',
-    password: '',
-  })
+  const [form, setForm] = useState(() => formFrom(user))
+
+  const formId = `edit-user-${userId}`
 
   function set(field: string, value: string) {
     setForm(prev => ({ ...prev, [field]: value }))
   }
 
+  function openEdit() {
+    setForm(formFrom(user))
+    setError(null)
+    setEditOpen(true)
+  }
+
   async function handleToggle() {
     setIsToggling(true)
     try {
-      await fetch(`/api/users/${userId}`, {
+      const res = await fetch(`/api/users/${userId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ active: !isActive }),
       })
       router.refresh()
+      if (res.ok) {
+        toast({ tone: 'success', title: isActive ? 'User deactivated' : 'User activated', message: userName })
+      } else {
+        const data = await res.json().catch(() => ({}))
+        toast({ tone: 'danger', title: `Could not ${isActive ? 'deactivate' : 'activate'} ${userName}`, message: data.error })
+      }
+    } catch {
+      toast({ tone: 'danger', title: 'Network error', message: 'The change was not saved. Try again.' })
     } finally {
       setIsToggling(false)
+      setConfirmOpen(false)
     }
   }
 
-  async function handleEdit(e: React.FormEvent) {
+  async function handleEdit(e: React.SyntheticEvent) {
     e.preventDefault()
     setError(null)
     startTransition(async () => {
@@ -98,6 +108,7 @@ export default function UserActions({ userId, userName, isActive, user }: Props)
         }
         setEditOpen(false)
         router.refresh()
+        toast({ tone: 'success', title: 'Changes saved', message: form.name })
       } catch {
         setError('Network error')
       }
@@ -106,96 +117,90 @@ export default function UserActions({ userId, userName, isActive, user }: Props)
 
   return (
     <>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-        <button
-          onClick={() => setEditOpen(true)}
-          style={{
-            padding: '5px 12px',
-            borderRadius: '6px',
-            border: '1px solid var(--border)',
-            background: 'transparent',
-            color: 'var(--foreground)',
-            fontSize: '12px',
-            fontWeight: 600,
-            cursor: 'pointer',
-          }}
-        >
-          Edit
-        </button>
-        <button
-          onClick={handleToggle}
-          disabled={isToggling}
-          style={{
-            padding: '5px 12px',
-            borderRadius: '6px',
-            border: 'none',
-            background: isActive ? '#fef2f2' : '#f0fdf4',
-            color: isActive ? '#dc2626' : '#16a34a',
-            fontSize: '12px',
-            fontWeight: 600,
-            cursor: isToggling ? 'not-allowed' : 'pointer',
-            opacity: isToggling ? 0.6 : 1,
-          }}
-        >
-          {isActive ? 'Deactivate' : 'Activate'}
-        </button>
-      </div>
+      <OverflowMenu
+        label={`Actions for ${userName}`}
+        placement="bottom-end"
+        disabled={isToggling}
+        items={[
+          { id: 'edit', label: 'Edit user', icon: 'pencil', onSelect: openEdit },
+          isActive
+            ? { id: 'deactivate', label: 'Deactivate', icon: 'circle-x', danger: true, onSelect: () => setConfirmOpen(true) }
+            : { id: 'activate', label: 'Activate', icon: 'circle-check', onSelect: handleToggle },
+        ]}
+      />
 
-      {editOpen && (
-        <div
-          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 50, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px' }}
-          onClick={e => { if (e.target === e.currentTarget) setEditOpen(false) }}
-        >
-          <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: '16px', width: '100%', maxWidth: '460px', padding: '28px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '24px' }}>
-              <h2 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--foreground)', margin: 0 }}>Edit — {userName}</h2>
-              <button onClick={() => setEditOpen(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted-foreground)' }}>
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-                </svg>
-              </button>
-            </div>
-            <form onSubmit={handleEdit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div>
-                <label style={labelStyle}>Full name</label>
-                <input style={inputStyle} value={form.name} onChange={e => set('name', e.target.value)} required />
-              </div>
-              <div>
-                <label style={labelStyle}>Email</label>
-                <input type="email" style={inputStyle} value={form.email} onChange={e => set('email', e.target.value)} required />
-              </div>
-              <div>
-                <label style={labelStyle}>Role</label>
-                <select style={inputStyle} value={form.role} onChange={e => set('role', e.target.value)}>
-                  <option value="ENGINEER">Engineer</option>
-                  <option value="ADMIN">Admin</option>
-                  <option value="EXTERN">Extern</option>
-                  <option value="EXTERN_PLUS">Extern+</option>
-                </select>
-              </div>
-              <div>
-                <label style={labelStyle}>Engineer Prefix</label>
-                <input type="number" min="1" style={inputStyle} value={form.engineerPrefix} onChange={e => set('engineerPrefix', e.target.value)} />
-              </div>
-              <div>
-                <label style={labelStyle}>New password (leave blank to keep)</label>
-                <input type="password" style={inputStyle} value={form.password} onChange={e => set('password', e.target.value)} minLength={6} placeholder="Min 6 characters" />
-              </div>
-              {error && (
-                <div style={{ padding: '10px 14px', borderRadius: '8px', background: '#fef2f2', color: '#dc2626', fontSize: '14px' }}>{error}</div>
-              )}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
-                <button type="button" onClick={() => setEditOpen(false)} style={{ padding: '9px 18px', borderRadius: '8px', border: '1px solid var(--border)', background: 'transparent', color: 'var(--foreground)', fontSize: '14px', fontWeight: 600, cursor: 'pointer' }}>
-                  Cancel
-                </button>
-                <button type="submit" disabled={isPending} style={{ padding: '9px 22px', borderRadius: '8px', border: 'none', background: 'var(--primary)', color: '#fff', fontSize: '14px', fontWeight: 600, cursor: isPending ? 'not-allowed' : 'pointer', opacity: isPending ? 0.7 : 1 }}>
-                  {isPending ? 'Saving…' : 'Save changes'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <Dialog
+        open={confirmOpen}
+        onClose={() => { if (!isToggling) setConfirmOpen(false) }}
+        size="sm"
+        title={`Deactivate ${userName}?`}
+        description="The account is marked inactive. You can activate it again at any time."
+        footer={
+          <>
+            <Button type="button" onClick={() => setConfirmOpen(false)} disabled={isToggling}>Cancel</Button>
+            <Button type="button" variant="danger" loading={isToggling} onClick={handleToggle}>
+              Deactivate user
+            </Button>
+          </>
+        }
+      />
+
+      <Dialog
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        title={`Edit ${userName}`}
+        footer={
+          <>
+            <Button type="button" onClick={() => setEditOpen(false)}>Cancel</Button>
+            <Button type="submit" form={formId} variant="primary" loading={isPending}>
+              {isPending ? 'Saving…' : 'Save changes'}
+            </Button>
+          </>
+        }
+      >
+        <form id={formId} onSubmit={handleEdit} className="flex flex-col gap-4">
+          <TextField
+            label="Full name"
+            value={form.name}
+            onChange={e => set('name', e.target.value)}
+            required
+            autoComplete="off"
+          />
+          <TextField
+            label="Email"
+            type="email"
+            value={form.email}
+            onChange={e => set('email', e.target.value)}
+            required
+            autoComplete="off"
+          />
+          <Select
+            label="Role"
+            options={ROLE_OPTIONS}
+            value={form.role}
+            onChange={e => set('role', e.target.value)}
+          />
+          <TextField
+            label="Engineer prefix"
+            type="number"
+            min="1"
+            optional
+            value={form.engineerPrefix}
+            onChange={e => set('engineerPrefix', e.target.value)}
+          />
+          <PasswordField
+            label="New password"
+            optional
+            value={form.password}
+            onChange={e => set('password', e.target.value)}
+            minLength={6}
+            placeholder="Min 6 characters"
+            hint="Leave blank to keep the current password"
+            autoComplete="new-password"
+          />
+          {error && <Alert tone="danger">{error}</Alert>}
+        </form>
+      </Dialog>
     </>
   )
 }

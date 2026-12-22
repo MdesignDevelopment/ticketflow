@@ -1,333 +1,519 @@
+import { Fragment, type ReactNode } from 'react'
+import { notFound } from 'next/navigation'
+import { Alert, Badge, Card, Link, StatusPill } from '@mdesign-solutions/ui'
 import { prisma } from '@/lib/prisma'
 import { auth } from '@/lib/auth'
-import { notFound } from 'next/navigation'
-import { formatDate } from '@/lib/utils'
-import TicketEditForm from './TicketEditForm'
-import ArchiveButton from './ArchiveButton'
-import BackToTickets from './BackToTickets'
+import LinkButton from '@/components/ui/LinkButton'
+import { urgencyLabel } from '@/components/ui/TicketPills'
+import { escalationReasonLabel } from '@/lib/escalation-reasons'
+import { reopenUntilIso } from '@/lib/reopen-window'
+import { getDashboardSettings } from '@/lib/dashboard-settings.server'
+import { jiraUrl } from '@/lib/jira-link'
+import { OPEN_STATUSES } from '@/lib/dashboard-rules'
+import { canJoin, canManageCoEngineers, canWithdraw, isSolvedStatus, namesText } from '@/lib/co-engineers'
+import { formatWeekdayDayMonth } from '@/lib/business-days'
+import { escalationSince, getOpenL2Ages } from '@/app/(app)/admin/internal-dashboard/l2/getL2Data'
 import TicketAttachments from './TicketAttachments'
+import { TicketEditProvider, TicketHeaderActions, AssignEngineerButton, JoinTicketButton, WithdrawHelpButton, type AssignData } from './TicketActions'
+import { CopyValue, TicketBreadcrumbs } from './TicketBits'
+import MarkNotificationsRead from './MarkNotificationsRead'
+import { DayStrip, L2Scale, StripFooter } from './DayStrip'
+import { dayText, ticketSituation, type Pill, type Situation } from './situation'
 
-const STATUS_STYLES: Record<string, { bg: string; color: string; ring: string }> = {
-  DONE:             { bg: '#ecfdf5', color: '#047857', ring: '#a7f3d0' },
-  DONE_BY_L2:       { bg: '#ecfdf5', color: '#047857', ring: '#a7f3d0' },
-  ESCALATED_TO_L2:  { bg: '#fffbeb', color: '#b45309', ring: '#fde68a' },
-  IN_PROGRESS:      { bg: '#eff6ff', color: '#2563eb', ring: '#bfdbfe' },
-  ON_HOLD:          { bg: '#f1f5f9', color: '#64748b', ring: 'transparent' },
-  NOT_YET_STARTED:  { bg: '#f5f5f5', color: '#737373', ring: 'transparent' },
+/** CATEGORY_1 → "Category 1", MARLIN_ISSUE → "Marlin issue". */
+const humanize = (v: string | null | undefined) =>
+  v ? v.replace(/_/g, ' ').toLowerCase().replace(/^\w/, c => c.toUpperCase()) : null
+
+const SELF_SERVICE: Record<string, string> = {
+  YES: 'Partner can solve it alone',
+  PARTIALLY: 'Partner can partly solve it',
+  NO: "Partner can't solve it alone",
+  UNKNOWN: 'Not known',
 }
 
-const URGENCY_STYLES: Record<string, { bg: string; color: string; ring: string }> = {
-  HIGH:          { bg: '#fef2f2', color: '#dc2626', ring: '#fecaca' },
-  MEDIUM:        { bg: '#fffbeb', color: '#b45309', ring: '#fde68a' },
-  LOW:           { bg: '#f1f5f9', color: '#64748b', ring: 'transparent' },
-  NOT_SPECIFIED: { bg: '#f5f5f5', color: '#737373', ring: 'transparent' },
+const LIBRARY: Record<string, string> = {
+  ALREADY_EXISTS: 'A page exists',
+  CREATED: 'Page written',
+  WILL_CREATE: 'Page to write',
+  NOT_NEEDED: 'No page needed',
+  UNKNOWN: 'Not known',
 }
 
-function Badge({ label, style }: { label: string; style: { bg: string; color: string; ring: string } }) {
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+
+const muted = { color: 'var(--ink-muted)' }
+
+function SituationPill({ pill }: { pill: Pill }) {
+  return <StatusPill tone={pill.tone} icon={pill.icon}>{pill.label}</StatusPill>
+}
+
+function Priority({ urgency }: { urgency: string }) {
+  if (urgency === 'NOT_SPECIFIED') return null
+  const label = `${urgencyLabel(urgency)} priority`
+  return urgency === 'HIGH'
+    ? <StatusPill tone="danger" icon="arrow-up">{label}</StatusPill>
+    : <Badge variant="outline">{label}</Badge>
+}
+
+/** Label / value rows. */
+function Facts({ rows }: { rows: Array<[string, ReactNode]> }) {
   return (
-    <span
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        padding: '2px 10px',
-        borderRadius: '9999px',
-        fontSize: '12px',
-        fontWeight: 500,
-        background: style.bg,
-        color: style.color,
-        boxShadow: `inset 0 0 0 1px ${style.ring}`,
-      }}
-    >
-      {label.replace(/_/g, ' ')}
-    </span>
+    <dl className="tf-kv">
+      {rows.map(([label, value]) => (
+        <Fragment key={label}>
+          <dt>{label}</dt>
+          <dd>{value ?? <span style={muted}>—</span>}</dd>
+        </Fragment>
+      ))}
+    </dl>
   )
 }
 
-function Field({ label, value }: { label: string; value: React.ReactNode }) {
+/** A context card at the bottom of the right column: eyebrow, a headline, one or two sentences, maybe a button. */
+function ContextCard({ eyebrow, title, children, action }: { eyebrow: string; title: ReactNode; children: ReactNode; action?: ReactNode }) {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-      <span style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--muted-foreground)' }}>
-        {label}
-      </span>
-      <span style={{ fontSize: '14px', color: 'var(--foreground)' }}>
-        {value ?? <span style={{ color: 'var(--muted-foreground)' }}>—</span>}
-      </span>
-    </div>
+    <Card eyebrow={eyebrow} title={title} titleAs="h2">
+      <div className="flex flex-col gap-3 items-start">
+        <p className="body-sm" style={{ color: 'var(--ink)', margin: 0 }}>{children}</p>
+        {action}
+      </div>
+    </Card>
   )
 }
 
-function SectionHeading({ children }: { children: React.ReactNode }) {
+/** The status card: where the ticket stands, as a day strip or (at L2) a scale. */
+function StatusCard({ s }: { s: Situation }) {
+  if (s.kind === 'atL2') {
+    const { short, long } = s.scale
+    return (
+      <Card title={s.title} titleAs="h2">
+        <div className="flex flex-col gap-4">
+          <L2Scale scale={s.scale} />
+          <StripFooter
+            legend={[
+              { kind: 'teal', label: `Recent, under ${short}` },
+              { kind: 'empty', label: 'In between' },
+              { kind: 'flag', label: `Old, over ${long}` },
+            ]}
+            caption={s.caption}
+          />
+        </div>
+      </Card>
+    )
+  }
+  if (!s.strip) {
+    return (
+      <Card title={s.title} titleAs="h2">
+        <p className="body-ui" style={{ ...muted, margin: 0 }}>No solved date was recorded, so the outcome can&apos;t be drawn.</p>
+      </Card>
+    )
+  }
   return (
-    <h2 style={{
-      fontSize: '13px',
-      fontWeight: 700,
-      textTransform: 'uppercase',
-      letterSpacing: '0.08em',
-      color: 'var(--muted-foreground)',
-      borderBottom: '1px solid var(--border)',
-      paddingBottom: '8px',
-      marginBottom: '16px',
-    }}>
-      {children}
-    </h2>
+    <Card title={s.title} titleAs="h2">
+      <div className="flex flex-col gap-4">
+        <DayStrip cells={s.strip.cells} legend={s.strip.legend} label={s.title} />
+        <StripFooter legend={s.strip.legend} caption={s.strip.caption} />
+      </div>
+    </Card>
   )
 }
 
-export default async function TicketDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>
-}) {
+export default async function TicketDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const session = await auth()
-  const userRole = (session?.user as any)?.role
+  const viewer = (session?.user ?? {}) as { id?: string; role?: string }
+  const userRole = viewer.role
+  const canEdit = userRole === 'ADMIN' || userRole === 'ENGINEER'
+  const isAdmin = userRole === 'ADMIN'
+  const now = new Date()
 
+  const settings = await getDashboardSettings()
   const [ticket, documentations, engineers, popZones, issueTopics, solutionTopics, partners] = await Promise.all([
     prisma.ticket.findUnique({
       where: { id },
       include: {
         engineer: { select: { id: true, name: true } },
+        coEngineers: { select: { id: true, name: true }, orderBy: { name: 'asc' } },
+        solvedBy: { select: { id: true, name: true } },
         documentations: { select: { id: true, title: true, url: true, description: true } },
         attachments: true,
+        history: {
+          where: { field: 'status' },
+          orderBy: { createdAt: 'asc' },
+          select: { oldValue: true, newValue: true, createdAt: true },
+        },
       },
     }),
-    prisma.documentation.findMany({ orderBy: [{ section: 'asc' }, { order: 'asc' }], select: { id: true, title: true, section: true } }),
-    prisma.user.findMany({ where: { active: true }, select: { id: true, name: true } }),
-    prisma.popZone.findMany({ orderBy: { name: 'asc' }, select: { name: true } }),
-    prisma.issueTopic.findMany({ orderBy: { name: 'asc' }, select: { name: true } }),
-    prisma.solutionTopic.findMany({ orderBy: { name: 'asc' }, select: { name: true } }),
-    prisma.partner.findMany({ orderBy: { name: 'asc' }, select: { name: true } }),
+    canEdit ? prisma.documentation.findMany({ orderBy: [{ section: 'asc' }, { order: 'asc' }], select: { id: true, title: true, section: true } }) : [],
+    canEdit ? prisma.user.findMany({ where: { active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, role: true } }) : [],
+    canEdit ? prisma.popZone.findMany({ orderBy: { name: 'asc' }, select: { name: true } }) : [],
+    canEdit ? prisma.issueTopic.findMany({ orderBy: { name: 'asc' }, select: { name: true } }) : [],
+    canEdit ? prisma.solutionTopic.findMany({ orderBy: { name: 'asc' }, select: { name: true } }) : [],
+    canEdit ? prisma.partner.findMany({ orderBy: { name: 'asc' }, select: { name: true } }) : [],
+  ])
+  if (!ticket) notFound()
+  const unreadNotifications = viewer.id
+    ? (await prisma.notification.findMany({ where: { userId: viewer.id, ticketId: ticket.id, readAt: null }, select: { id: true } })).map(n => n.id)
+    : []
+
+  const receivedAt = ticket.receivedAt ?? ticket.createdAt
+  const partner = ticket.subcontractor || ticket.designPartner
+  const statusRows = ticket.history
+  const isAtL2 = ticket.status === 'ESCALATED_TO_L2'
+
+  // Only what this situation shows is loaded.
+  const historyStart = isAtL2 ? (await prisma.ticketHistory.aggregate({ _min: { createdAt: true } }))._min.createdAt : null
+  const escalatedAt = isAtL2
+    ? escalationSince({ ...ticket, receivedAt }, statusRows.map(r => ({ ...r, ticketId: ticket.id })), historyStart, now)
+    : undefined
+
+  const s = ticketSituation({
+    status: ticket.status,
+    onHoldReason: ticket.onHoldReason,
+    receivedAt,
+    onHoldAt: ticket.onHoldAt,
+    lastReminderAt: ticket.lastReminderAt,
+    updatedAt: ticket.updatedAt,
+    solvedAt: ticket.solvedAt,
+    actualEnd: ticket.actualEnd,
+    firstReplyAt: ticket.firstReplyAt,
+    partner,
+    statusRows,
+    escalatedAt,
+    now,
+    settings: {
+      promiseDays: settings.firstReplyPromiseDays,
+      reminderAfterDays: settings.reminderAfterDays,
+      reopenWindowDays: settings.reopenWindowDays,
+      l2ReturnedUnansweredDays: settings.l2ReturnedUnansweredDays,
+      l2AgeEdgeShort: settings.l2AgeEdgeShort,
+      l2AgeEdgeLong: settings.l2AgeEdgeLong,
+    },
+  })
+
+  const [load, l2] = await Promise.all([
+    s.kind === 'new' && canEdit ? engineerLoad(ticket.engineerId) : null,
+    s.kind === 'atL2' ? l2Now(now, historyStart, settings.l2AgeEdgeLong) : null,
   ])
 
-  if (!ticket) notFound()
+  const jira = jiraUrl(ticket.description)
+  const solutions = ticket.solutionTopic ? ticket.solutionTopic.split(', ').filter(Boolean) : []
+  const solutionText = solutions.join(', ') || null
+  const wentToL2 = statusRows.some(r => r.newValue === 'ESCALATED_TO_L2')
+  const escalation =
+    isAtL2 ? (ticket.escalationReason ? `escalated (${escalationReasonLabel(ticket.escalationReason).toLowerCase()})` : 'escalated')
+    : ticket.status === 'DONE_BY_L2' ? 'solved by L2'
+    : wentToL2 ? 'escalated, now back'
+    : 'not escalated'
+  const ticketFlags = [
+    ticket.isValidTicket ? 'Valid' : 'Not valid',
+    escalation,
+    ticket.isOutlier ? 'outlier' : 'not an outlier',
+    ...(ticket.reopenCount > 0 ? [ticket.reopenCount === 1 ? 'reopened once' : `reopened ${ticket.reopenCount} times`] : []),
+  ].join(' · ')
 
-  const statusStyle = STATUS_STYLES[ticket.status] ?? STATUS_STYLES.NOT_YET_STARTED
-  const urgencyStyle = URGENCY_STYLES[ticket.urgency] ?? URGENCY_STYLES.NOT_SPECIFIED
+  // Closed is read-only for files too, admins included (they correct fields from the ⋯ menu).
+  const attachmentsMode = s.kind === 'closed' ? 'readonly' : s.kind === 'solved' ? 'compact' : 'edit'
+  const isOpenWork = s.kind === 'new' || s.kind === 'inProgress' || s.kind === 'reopened'
+  const showDocumented = isOpenWork && !ticket.firstReplyAt && ticket.documentations.length > 0
+  // In "Back from L2" the L2 answer card names the solution; the solution card would repeat it.
+  const showSolutionCard = !(s.kind === 'backFromL2' && solutionText && ticket.documentations.length === 0)
+
+  // Owner and co-engineers: admins and the owner manage them; others join a ticket that asks for help.
+  const canManage = canEdit && canManageCoEngineers(viewer, ticket)
+  const coEngineerIds = ticket.coEngineers.map(c => c.id)
+  const helpOpen = !!ticket.helpRequestedAt && isOpenWorkOrWaiting(s.kind)
+  // Admins answer a request from Edit (add someone) rather than by joining themselves.
+  const joinable = helpOpen && !isAdmin && canJoin(viewer, { ...ticket, coEngineerIds })
+  // A co-engineer can withdraw from an open ticket (the ⋯ menu).
+  const mayWithdraw = canEdit && canWithdraw(viewer, { status: ticket.status, coEngineerIds })
+  // Credit goes to whoever marked it solved; worth a row only when that isn't the owner.
+  const solvedByOther = isSolvedStatus(ticket.status) && ticket.solvedBy && ticket.solvedBy.id !== ticket.engineerId ? ticket.solvedBy.name : null
+
+  // "Assign an engineer" (open tickets): active engineers not on it yet, with the open tickets they own.
+  const assignable = canManage && isOpenWorkOrWaiting(s.kind)
+  const openByOwner = assignable
+    ? new Map((await prisma.ticket.groupBy({
+        by: ['engineerId'],
+        where: { isValidTicket: true, archivedAt: null, status: { in: OPEN_STATUSES.filter(st => st !== 'ESCALATED_TO_L2') } },
+        _count: { _all: true },
+      })).map(g => [g.engineerId, g._count._all]))
+    : null
+  const assign: AssignData | null = openByOwner
+    ? {
+        ticketId: ticket.id,
+        ticketNumber: ticket.ticketNumber,
+        owner: ticket.engineer.name,
+        coEngineerIds,
+        candidates: engineers
+          .filter(e => e.role === 'ENGINEER' && e.id !== ticket.engineerId && !coEngineerIds.includes(e.id))
+          .map(e => ({ id: e.id, name: e.name, open: openByOwner.get(e.id) ?? 0 })),
+      }
+    : null
+
+  const edit = canEdit
+    ? {
+        ticket,
+        documentations,
+        engineers: engineers.map(({ id, name }) => ({ id, name })),
+        canManageCoEngineers: canManage,
+        coEngineerOptions: engineers.filter(e => e.role === 'ADMIN' || e.role === 'ENGINEER').map(({ id, name }) => ({ id, name })),
+        popZones: popZones.map(p => p.name),
+        issueTopics: issueTopics.map(t => t.name),
+        solutionTopics: solutionTopics.map(t => t.name),
+        partners: partners.map(p => p.name),
+        reopenUntil: reopenUntilIso(ticket, now, settings.reopenWindowDays),
+      }
+    : null
+
+  const missingReason = isAtL2 && !ticket.escalationReason
+  const missingJira = isAtL2 && !jira
 
   return (
-    <div style={{ padding: '32px', maxWidth: '1100px', margin: '0 auto' }}>
-
-      {/* Back + header row */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '24px' }}>
-        <BackToTickets />
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <Badge label={ticket.status} style={statusStyle} />
-          <Badge label={ticket.urgency} style={urgencyStyle} />
-          {(userRole === 'ADMIN' || userRole === 'ENGINEER') && (
-            <ArchiveButton ticketId={ticket.id} />
-          )}
-        </div>
-      </div>
-
-      {/* Title card */}
-      <div style={{
-        background: 'var(--card)',
-        border: '1px solid var(--border)',
-        borderRadius: '12px',
-        padding: '24px',
-        marginBottom: '20px',
-      }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap' }}>
-          <div>
-            <p style={{ fontSize: '12px', color: 'var(--muted-foreground)', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.06em', fontWeight: 600 }}>
-              Ticket number
-            </p>
-            <h1 style={{ fontSize: '24px', fontWeight: 700, color: 'var(--primary)', margin: 0 }}>
-              {ticket.ticketNumber}
-            </h1>
-            {ticket.description && (
-              <p style={{ marginTop: '8px', fontSize: '15px', color: 'var(--foreground)', lineHeight: 1.6, maxWidth: '600px' }}>
-                {ticket.description}
-              </p>
-            )}
+    <TicketEditProvider edit={edit} assign={assign}>
+      {unreadNotifications.length > 0 && <MarkNotificationsRead ids={unreadNotifications} />}
+      <div className="tf-page w-full">
+        <header className="flex flex-col gap-3">
+          <TicketBreadcrumbs ticketNumber={ticket.ticketNumber} />
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono body-ui" style={muted}>{ticket.ticketNumber}</span>
+            <SituationPill pill={s.pill} />
+            {s.subPill && <SituationPill pill={s.subPill} />}
+            <Priority urgency={ticket.urgency} />
           </div>
-          {(userRole === 'ADMIN' || userRole === 'ENGINEER') && (
-            <TicketEditForm
-              ticket={ticket as any}
-              documentations={documentations}
-              engineers={engineers}
-              popZones={popZones.map(p => p.name)}
-              issueTopics={issueTopics.map(t => t.name)}
-              solutionTopics={solutionTopics.map(t => t.name)}
-              partners={partners.map(p => p.name)}
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <h1 className="tf-ticket__title">{ticket.issueTopic || `Ticket ${ticket.ticketNumber}`}</h1>
+            <TicketHeaderActions
+              ticketId={ticket.id}
+              ticketNumber={ticket.ticketNumber}
+              kind={s.kind}
+              canEdit={canEdit}
+              isAdmin={isAdmin}
+              confirmed={!!ticket.firstReplyAt}
+              partner={partner}
+              solution={solutionText}
+              jiraUrl={jira}
+              canAskForHelp={canManage}
+              canWithdraw={mayWithdraw}
+              owner={ticket.engineer.name}
+              helpRequested={!!ticket.helpRequestedAt}
+              followUp={{
+                designPartner: ticket.designPartner,
+                subcontractor: ticket.subcontractor,
+                popZone: ticket.popZone ? ticket.popZone.split(', ').filter(Boolean) : [],
+                issueTopic: ticket.issueTopic ? ticket.issueTopic.split(', ').filter(Boolean) : [],
+                category: ticket.category,
+                issueType: ticket.issueType,
+                description: `Follow-up of ${ticket.ticketNumber}.\n\n`,
+              }}
             />
-          )}
-        </div>
-      </div>
+          </div>
+        </header>
 
-      {/* Dates & resolution */}
-      <div style={{
-        background: 'var(--card)',
-        border: '1px solid var(--border)',
-        borderRadius: '12px',
-        padding: '24px',
-        marginBottom: '20px',
-      }}>
-        <SectionHeading>Dates & Timeline</SectionHeading>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: '20px' }}>
-          <Field label="Start Date" value={formatDate(ticket.startDate)} />
-          <Field label="Estimated End" value={formatDate(ticket.estimatedEnd)} />
-          <Field label="Actual End" value={formatDate(ticket.actualEnd)} />
-        </div>
-      </div>
-
-      {/* Assignment */}
-      <div style={{
-        background: 'var(--card)',
-        border: '1px solid var(--border)',
-        borderRadius: '12px',
-        padding: '24px',
-        marginBottom: '20px',
-      }}>
-        <SectionHeading>Assignment & Location</SectionHeading>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: '20px' }}>
-          <Field label="Engineer" value={ticket.engineer.name} />
-          <Field label="Design Partner" value={ticket.designPartner} />
-          <Field label="Subcontractor" value={ticket.subcontractor || null} />
-        </div>
-        <div style={{ marginTop: '20px' }}>
-          <Field label="POP Zone" value={<span style={{ wordBreak: 'break-word' }}>{ticket.popZone}</span>} />
-        </div>
-      </div>
-
-      {/* Classification */}
-      <div style={{
-        background: 'var(--card)',
-        border: '1px solid var(--border)',
-        borderRadius: '12px',
-        padding: '24px',
-        marginBottom: '20px',
-      }}>
-        <SectionHeading>Classification</SectionHeading>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: '20px' }}>
-          <Field label="Category" value={ticket.category?.replace(/_/g, ' ') || null} />
-          <Field label="Issue Type" value={ticket.issueType?.replace(/_/g, ' ') || null} />
-          <Field label="Issue Topic" value={
-            ticket.issueTopic
-              ? <span style={{ background: 'var(--accent-bg)', color: 'var(--accent-fg)', padding: '2px 8px', borderRadius: '4px', fontSize: '12px', fontWeight: 600 }}>{ticket.issueTopic}</span>
-              : null
-          } />
-          <Field label="Solution Topic" value={
-            ticket.solutionTopic
-              ? <span style={{ background: 'var(--accent-bg)', color: 'var(--accent-fg)', padding: '2px 8px', borderRadius: '4px', fontSize: '12px', fontWeight: 600 }}>{ticket.solutionTopic}</span>
-              : null
-          } />
-          <Field label="Can User Solve" value={ticket.canUserSolve?.replace(/_/g, ' ') || null} />
-          <Field label="Documentation Status" value={ticket.documentationStatus?.replace(/_/g, ' ') || null} />
-        </div>
-      </div>
-
-      {/* Documentation links */}
-      {ticket.documentations.length > 0 && (
-        <div style={{
-          background: 'var(--card)',
-          border: '1px solid var(--border)',
-          borderRadius: '12px',
-          padding: '24px',
-          marginBottom: '20px',
-        }}>
-          <SectionHeading>Documentation ({ticket.documentations.length})</SectionHeading>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            {ticket.documentations.map(doc => (
-              <a
-                key={doc.id}
-                href={doc.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: '10px',
-                  padding: '10px 14px',
-                  borderRadius: '8px',
-                  background: 'var(--muted)',
-                  color: 'var(--foreground)',
-                  textDecoration: 'none',
-                  fontSize: '14px',
-                }}
+        <div className="tf-ticket">
+          <div className="tf-ticket__col">
+            {s.kind === 'closed' && (
+              <Alert tone="neutral" title={s.closedDay ? `Closed on ${dayText(s.closedDay)}. This ticket is read-only.` : 'This ticket is closed and read-only.'}>
+                {canEdit ? 'Something came back? Open a follow-up ticket: it starts with this ticket’s partner, place and topic.' : null}
+              </Alert>
+            )}
+            {s.kind === 'backFromL2' && s.flagged && (
+              <Alert tone="danger" title={`L2 answered on ${dayText(s.returnedDay)}. Nobody has replied since.`}>
+                {`The fix is ready on our side. ${partner} is still waiting to hear it.`}
+              </Alert>
+            )}
+            {helpOpen && canEdit && (
+              <Alert
+                tone="info"
+                title={`${ticket.engineer.name} asked for help on ${formatWeekdayDayMonth(ticket.helpRequestedAt!)}`}
+                action={
+                  joinable ? <JoinTicketButton ticketId={ticket.id} ticketNumber={ticket.ticketNumber} />
+                  : canManage ? <WithdrawHelpButton ticketId={ticket.id} />
+                  : undefined
+                }
               >
-                <svg style={{ marginTop: '2px', flexShrink: 0 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                  <polyline points="14 2 14 8 20 8" />
-                </svg>
-                <div>
-                  <span style={{ fontWeight: 600 }}>{doc.title}</span>
-                  {doc.description && (
-                    <p style={{ margin: '2px 0 0', fontSize: '12px', color: 'var(--muted-foreground)', lineHeight: 1.4 }}>{doc.description}</p>
+                {joinable
+                  ? `Join to work on the fix as a co-engineer. ${ticket.engineer.name} stays the owner.`
+                  : canManage
+                    ? 'Other engineers see this request and can join as co-engineers. It closes when someone joins.'
+                    : `Engineers can join as co-engineers; ${ticket.engineer.name} stays the owner.`}
+              </Alert>
+            )}
+            {(missingReason || missingJira) && (
+              <Alert
+                tone="warning"
+                title={missingReason && missingJira ? 'No escalation reason and no Jira link' : missingReason ? 'No escalation reason' : 'No Jira link'}
+              >
+                {`L2 can't prioritise what it can't see. Add ${missingReason && missingJira ? 'both' : 'it'} so this ticket shows up in the escalation reports.`}
+              </Alert>
+            )}
+
+            <StatusCard s={s} />
+
+            {ticket.description && (
+              <Card
+                title="Description"
+                titleAs="h2"
+                // At L2 the header's "Ask L2 for an update" already opens Jira.
+                actions={jira && !(isAtL2 && canEdit) ? <Link href={jira} external>Open in Jira</Link> : undefined}
+              >
+                <p className="body-ui" style={{ color: 'var(--ink)', margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                  {ticket.description}
+                </p>
+              </Card>
+            )}
+
+            {showSolutionCard && (
+              <Card title="Solution" titleAs="h2">
+                <div className="flex flex-col gap-3">
+                  {solutions.length > 0 ? (
+                    <span className="flex flex-wrap gap-1">
+                      {solutions.map(t => <Badge key={t} variant="teal">{t}</Badge>)}
+                    </span>
+                  ) : (
+                    <p className="body-ui" style={{ ...muted, margin: 0 }}>Not set yet.</p>
+                  )}
+                  {ticket.documentations.length > 0 && !showDocumented && (
+                    <ul className="flex flex-col gap-1" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+                      {ticket.documentations.map(doc => (
+                        <li key={doc.id} className="body-sm">
+                          <Link href={doc.url} external>{doc.title}</Link>
+                        </li>
+                      ))}
+                    </ul>
                   )}
                 </div>
-                <svg style={{ marginLeft: 'auto', flexShrink: 0, marginTop: '2px' }} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-                  <polyline points="15 3 21 3 21 9" /><line x1="10" y1="14" x2="21" y2="3" />
-                </svg>
-              </a>
-            ))}
+              </Card>
+            )}
+
+            {showDocumented && (
+              <Alert
+                tone="info"
+                title="The answer is already documented"
+                action={ticket.documentations.map(doc => <Link key={doc.id} href={doc.url} external>{doc.title}</Link>)}
+              >
+                {`${ticket.canUserSolve === 'NO' ? "The partner can't solve this alone, but the Library has a page for this topic." : 'The Library has a page for this topic.'} Send it with your confirmation, so the next one may not become a ticket.`}
+              </Alert>
+            )}
+
+            <TicketAttachments
+              ticketId={ticket.id}
+              mode={attachmentsMode}
+              initialAttachments={ticket.attachments.map(a => ({ ...a, createdAt: a.createdAt.toISOString() }))}
+            />
           </div>
-        </div>
-      )}
 
-      {/* Remarks */}
-      {ticket.description && (
-        <div style={{
-          background: 'var(--card)',
-          border: '1px solid var(--border)',
-          borderRadius: '12px',
-          padding: '24px',
-          marginBottom: '20px',
-        }}>
-          <SectionHeading>Description</SectionHeading>
-          <p style={{ fontSize: '14px', color: 'var(--foreground)', lineHeight: 1.7, whiteSpace: 'pre-wrap' }}>
-            {ticket.description}
-          </p>
-        </div>
-      )}
+          <aside className="tf-ticket__col" aria-label="Ticket details">
+            <Card title="Who and where" titleAs="h2" actions={<AssignEngineerButton variant="ghost" />}>
+              <Facts
+                rows={[
+                  ['Owner', ticket.engineer.name],
+                  ['Co-engineers', coEngineerIds.length ? namesText(ticket.coEngineers.map(c => c.name)) : null],
+                  ...(solvedByOther ? [['Solved by', solvedByOther] as [string, ReactNode]] : []),
+                  ['Subcontractor', ticket.subcontractor || null],
+                  ['Design partner', ticket.designPartner || null],
+                  ['POP zone', ticket.popZone ? (
+                    <span className="flex items-start justify-between gap-2">
+                      <span className="font-mono" style={{ overflowWrap: 'anywhere' }}>
+                        {/* Break long codes after an underscore rather than mid-word. */}
+                        {ticket.popZone.split('_').map((part, i, all) => (
+                          <Fragment key={i}>{part}{i < all.length - 1 && <>_<wbr /></>}</Fragment>
+                        ))}
+                      </span>
+                      <CopyValue value={ticket.popZone} label="Copy POP zone" />
+                    </span>
+                  ) : null],
+                ]}
+              />
+            </Card>
 
-      {/* Flags */}
-      <div style={{
-        background: 'var(--card)',
-        border: '1px solid var(--border)',
-        borderRadius: '12px',
-        padding: '24px',
-        marginBottom: '20px',
-      }}>
-        <SectionHeading>Flags</SectionHeading>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
-          {[
-            { label: 'Valid Ticket', value: ticket.isValidTicket },
-            { label: 'Resolved', value: ticket.status === 'DONE' || ticket.status === 'DONE_BY_L2' },
-            { label: 'Outlier', value: ticket.isOutlier },
-            { label: 'Escalated', value: ticket.status === 'ESCALATED_TO_L2' },
-          ].map(flag => (
-            <span
-              key={flag.label}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '4px 12px',
-                borderRadius: '6px',
-                fontSize: '12px',
-                fontWeight: 600,
-                background: flag.value ? '#f0fdf4' : 'var(--muted)',
-                color: flag.value ? '#16a34a' : 'var(--muted-foreground)',
-                border: `1px solid ${flag.value ? '#bbf7d0' : 'var(--border)'}`,
-              }}
-            >
-              <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: flag.value ? '#16a34a' : 'var(--muted-foreground)', display: 'inline-block' }} />
-              {flag.label}
-            </span>
-          ))}
+            <Card title="Classification" titleAs="h2">
+              <Facts
+                rows={[
+                  ['Category', humanize(ticket.category)],
+                  ['Issue type', humanize(ticket.issueType)],
+                  ['Self-service', SELF_SERVICE[ticket.canUserSolve] ?? humanize(ticket.canUserSolve)],
+                  ['Library', LIBRARY[ticket.documentationStatus] ?? humanize(ticket.documentationStatus)],
+                  ['Ticket', ticketFlags],
+                ]}
+              />
+            </Card>
+
+            {load && (
+              <ContextCard eyebrow="Before you act" title="Engineer load" action={<AssignEngineerButton />}>
+                {ticket.engineer.name} holds <strong>{load.open}</strong> open tickets{load.most ? ', the most in the team' : ''}.
+                {load.least ? ` ${load.least.name} holds ${load.least.open}.` : ''}
+              </ContextCard>
+            )}
+
+            {l2 && (
+              <ContextCard
+                eyebrow="L2 right now"
+                title={`${l2.open} open escalation${l2.open === 1 ? '' : 's'}`}
+                action={<LinkButton href="/tickets?status=ESCALATED_TO_L2" variant="secondary" size="sm" iconStart="chart-column">See open escalations</LinkButton>}
+              >
+                {[
+                  l2.perMonth != null ? `L2 sent back about ${l2.perMonth} a month since ${l2.since}` : null,
+                  `${l2.old} open escalation${l2.old === 1 ? ' is' : 's are'} older than ${settings.l2AgeEdgeLong === 20 ? 'a month' : `${settings.l2AgeEdgeLong} business days`}`,
+                ].filter(Boolean).join(', and ') + '.'}
+              </ContextCard>
+            )}
+
+            {s.kind === 'backFromL2' && (
+              <ContextCard eyebrow="L2's answer" title={solutionText ?? 'No solution recorded'}>
+                {solutionText
+                  ? `Tell ${partner} what changed and ask them to check.`
+                  : `L2 left no solution topic. Ask L2 what they changed, then tell ${partner}.`}
+              </ContextCard>
+            )}
+          </aside>
         </div>
       </div>
-
-      {/* Attachments */}
-      <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: '12px', padding: '24px', marginBottom: '20px' }}>
-        <TicketAttachments
-          ticketId={ticket.id}
-          initialAttachments={ticket.attachments.map(a => ({ ...a, createdAt: a.createdAt.toISOString() }))}
-        />
-      </div>
-    </div>
+    </TicketEditProvider>
   )
+}
+
+/** Situations where the ticket is still being worked or waited on, so a help request still applies. */
+function isOpenWorkOrWaiting(kind: Situation['kind']) {
+  return kind !== 'solved' && kind !== 'closed'
+}
+
+/**
+ * Open tickets of the ticket's engineer against the team (active engineers, valid, not archived), shown only when the
+ * engineer is on high load: more than 1.5 × the team average, the Daily operations rule.
+ */
+async function engineerLoad(engineerId: string) {
+  const [users, counts] = await Promise.all([
+    prisma.user.findMany({ where: { role: 'ENGINEER', active: true }, select: { id: true, name: true } }),
+    prisma.ticket.groupBy({
+      by: ['engineerId'],
+      where: { isValidTicket: true, archivedAt: null, status: { in: [...OPEN_STATUSES] } },
+      _count: { _all: true },
+    }),
+  ])
+  const byId = new Map(counts.map(c => [c.engineerId, c._count._all]))
+  const rows = users.map(u => ({ ...u, open: byId.get(u.id) ?? 0 }))
+  const me = rows.find(r => r.id === engineerId)
+  if (!me || rows.length < 2) return null
+  const avg = rows.reduce((n, r) => n + r.open, 0) / rows.length
+  if (me.open <= Math.round(avg * 1.5 * 10) / 10) return null
+  const others = rows.filter(r => r.id !== engineerId).sort((a, b) => a.open - b.open || a.name.localeCompare(b.name))
+  return { open: me.open, most: others.every(o => o.open < me.open), least: others[0] ?? null }
+}
+
+/** The L2 queue now: open escalations, how many are old, and how many L2 sends back a month since the history began. */
+async function l2Now(now: Date, historyStart: Date | null, longEdge: number) {
+  const [ages, returned] = await Promise.all([
+    getOpenL2Ages(now),
+    historyStart
+      ? prisma.ticketHistory.count({ where: { field: 'status', oldValue: 'ESCALATED_TO_L2', ticket: { isValidTicket: true } } })
+      : 0,
+  ])
+  const months = historyStart ? (now.getTime() - historyStart.getTime()) / (30.44 * 86_400_000) : 0
+  return {
+    open: ages.length,
+    old: ages.filter(a => a > longEdge).length,
+    perMonth: months >= 1 ? Math.round(returned / months) : null,
+    since: historyStart ? MONTHS[Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Brussels', month: 'numeric' }).format(historyStart)) - 1] : '',
+  }
 }

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <!-- TicketFlow favicon: the same mark as public/brand/ticketflow-mark.svg (it is legible at 16px).
+       tile-teal #3e778a, on-tile-teal #fbf8ef, saffron #efb104. -->
+  <rect width="96" height="96" rx="12" fill="#3e778a"/>
+  <path d="M14 24H48V36H37V74H25V36H14ZM54 24H82V36H66V74H54Z" fill="#fbf8ef"/>
+  <rect x="54" y="46" width="23" height="11" fill="#efb104"/>
+</svg>

@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Today · My day · B · Instrument panel</title>
+<link rel="stylesheet" href="../../../node_modules/@mdesign-solutions/ui/dist/styles.css">
+<script>document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'</script>
+<style>/* Clickable KPI tiles on the dashboard: a link around a DS Stat. Tokens only, no shadow. */
+.tf-stat-link {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--radius-md);
+}
+.tf-stat-link > .md-stat { height: 100%; transition: border-color 120ms; }
+.tf-stat-link:hover > .md-stat { border-color: var(--line-strong); }
+.tf-stat-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+
+/* ─── Daily operations (admin internal dashboard): triage bands + rail. Tokens only; layout of DS List/StatusPill. ─── */
+.tf-daily { --tf-lead: 7.5rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+@media (min-width: 1280px) { .tf-daily { grid-template-columns: minmax(0, 1fr) 288px; } }
+.tf-daily__queue, .tf-daily__railsec { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.tf-daily__h2 { margin: 0; font: var(--text-heading-sm); color: var(--ink); text-wrap: balance; }
+.tf-daily__head { display: flex; align-items: center; column-gap: var(--space-1); row-gap: var(--space-2); flex-wrap: wrap; }
+.tf-daily__head > .tf-daily__h2 { margin-right: auto; }
+.tf-daily__fresh { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+.tf-daily__spin { display: inline-flex; }
+.tf-daily__caption { margin: 0; display: flex; flex-direction: column; }
+.tf-daily__summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); margin: 0; color: var(--ink); }
+.tf-daily__summary > div { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.tf-daily__summary dt, .tf-daily__summary dd { margin: 0; }
+.tf-daily__buckets { display: inline-flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+.tf-daily__bucket { white-space: nowrap; }
+.tf-daily__clear { display: flex; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; color: var(--ink-muted); }
+.tf-daily__clear li + li::before { content: "\00a0·\00a0"; content: "\00a0·\00a0" / ""; }
+.tf-daily__bands { display: flex; flex-direction: column; gap: var(--space-3); }
+.tf-daily__rail { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
+@media (min-width: 768px) and (max-width: 1279px) {
+  .tf-daily__rail { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
+}
+.tf-countlink, .tf-daily .md-list__meta .md-link { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+/* The one "How this is counted" popover: never taller than the viewport (1.4.10 reflow at 200 % zoom). */
+.md-popover:has(.tf-daily__defs) { max-height: calc(100dvh - var(--space-4)); overflow-y: auto; overscroll-behavior: contain; }
+.tf-daily__defs { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; }
+.tf-daily__defs dt { font-weight: 600; color: var(--ink); }
+.tf-daily__defs dd { margin: 0; }
+
+/* Band header: [pill slot = number column] Title count ……… rule. Titles share the partner column's left edge. */
+.tf-band__head { display: grid; grid-template-columns: var(--tf-lead) minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-3); row-gap: var(--space-1); width: 100%; }
+.tf-band__pill { display: inline-flex; }
+.tf-band__title { margin: 0; display: block; text-wrap: balance; font: var(--text-label); color: var(--ink); align-self: baseline; }
+.tf-daily__h2:focus-visible, .tf-band__title:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-sm); }
+.tf-band__count { display: inline; margin-inline-start: var(--space-2); white-space: nowrap; font-weight: 600; color: var(--ink-muted); }
+.tf-band__rule { margin: 0; color: var(--ink-muted); text-align: right; align-self: baseline; }
+/* Pills sit on the beige header: give the quiet ones a ground so every pill reads as a pill. */
+.tf-band__pill .md-pill { background: var(--surface-000); }
+/* Dark: surface-200 is ~1.07:1 against the rows; a recessed step reads as a header slab. */
+[data-theme="dark"] .tf-band:not(.tf-band--overdue) .md-list__header { background: var(--surface-100); }
+/* Overdue: the only red ground on the page. ink-muted fails on it (4.45:1), so the rule uses ink. */
+.tf-band--overdue .md-list__header { background: var(--status-no-subtle); }
+.tf-band--overdue .tf-band__rule, .tf-band--overdue .tf-band__count { color: var(--ink); }
+@media (max-width: 767px) {
+  .tf-band__head { grid-template-columns: auto minmax(0, 1fr); }
+  .tf-band__rule { grid-column: 1 / -1; text-align: left; }
+  .tf-band__pill { align-self: start; }
+}
+
+/* Queue row: number · partner(/status)/topic · owner; age is the DS meta. Severity drops band by band. */
+.tf-qrow__main { display: grid; grid-template-columns: var(--tf-lead) minmax(0, 1fr) minmax(0, 240px); align-items: center; column-gap: var(--space-3); width: 100%; }
+.tf-qrow__num { font-weight: 600; }
+.tf-qrow__what { display: flex; align-items: center; flex-wrap: wrap; column-gap: var(--space-2); row-gap: var(--space-1); min-width: 0; }
+.tf-qrow__partner { font-weight: 600; flex: none; white-space: nowrap; }
+.tf-qrow__topic { color: var(--ink-muted); font-weight: 400; }
+.tf-qrow__note { flex-basis: 100%; font: var(--text-body-sm); color: var(--ink-muted); }
+.tf-qrow__status { display: inline-flex; }
+.tf-qrow__owner { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; font-weight: 400; white-space: nowrap; }
+.tf-qrow__owner > .md-icon { color: var(--ink-muted); flex: none; }
+.tf-qrow__ownername { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tf-band--urgent .tf-qrow__owner, .tf-band--answerDue .tf-qrow__owner { font-weight: 600; }
+.tf-band--urgent .md-list__item, .tf-band--answerDue .md-list__item { min-height: 56px; }
+.tf-band--waiting .tf-qrow__num, .tf-band--waiting .tf-qrow__partner { font-weight: 400; }
+@media (min-width: 1280px) {
+  .tf-band--late .tf-qrow__what { flex-wrap: nowrap; }
+  .tf-band--late .tf-qrow__status { order: 2; flex: none; }
+  .tf-band--late .tf-qrow__topic { order: 3; flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+}
+@media (min-width: 768px) and (max-width: 1279px) {
+  /* Every row in a band is two lines: number + partner(+status), then the topic. */
+  .tf-qrow__topic { flex-basis: 100%; order: 3; }
+  .tf-qrow__status { order: 2; }
+  .tf-qrow__note { order: 4; }
+  .tf-qrow__main { grid-template-columns: var(--tf-lead) minmax(0, 1fr) minmax(0, 200px); }
+  /* Waiting stays light and one line: topic truncates after the partner. */
+  .tf-band--waiting .tf-qrow__what { flex-wrap: nowrap; }
+  .tf-band--waiting .tf-qrow__topic { flex: 0 1 auto; order: 2; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  /* Rail in two columns: headings, captions and lists line up across both sections. */
+  .tf-daily__rail { grid-template-rows: auto auto 1fr; }
+  .tf-daily__railsec { display: grid; grid-row: span 3; grid-template-rows: subgrid; align-content: start; }
+  .tf-daily__railsec > .md-list { align-self: start; }
+}
+@media (max-width: 767px) {
+  /* Two lines: "#31898 YUNGO [In progress]", then "owner · topic" (topic truncated). Age aligns to line 1. */
+  .tf-qrow.md-list__item { align-items: flex-start; }
+  .tf-qrow__main { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-3); row-gap: 2px; }
+  .tf-qrow__what { display: contents; }
+  .tf-qrow__num { order: 1; }
+  .tf-qrow__partner { order: 2; }
+  .tf-qrow__status { order: 3; }
+  .tf-qrow__main::after { content: ""; order: 4; flex-basis: 100%; height: 0; }
+  .tf-qrow__owner { order: 5; max-width: 100%; }
+  .tf-qrow__topic { order: 6; flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tf-qrow__note { order: 7; }
+  .tf-band--reminder .md-list__actions { flex-basis: 100%; }
+  .tf-band--reminder .md-list__item { flex-wrap: wrap; }
+  .tf-band--reminder .md-list__actions .md-btn { inline-size: 100%; justify-content: center; }
+}
+/* Age: figure in mono, unit in the text face so "3 d" doesn't spread. */
+.tf-age { white-space: nowrap; color: var(--ink); }
+.tf-age__unit { margin-left: 2px; font: var(--text-body-sm); color: var(--ink-muted); }
+
+/* Who has room: names in regular weight (the count carries the information); pill wraps only when needed. */
+.tf-room__name { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-2); font-weight: 400; }
+/* Closing tonight: "#80092  ZTE" like the queue rows (no middle dot). */
+.tf-closing__title { display: inline-flex; gap: var(--space-2); }
+.tf-closing__title > span:last-child { font-family: var(--font-text); }
+/* Icon buttons whose label slides out on hover / keyboard focus (dashboard header actions).
+   Put on a DS Button with iconStart + a text child: at rest a square showing only the icon; the
+   label stays in the DOM (screen readers always read it). Layout only: colours stay the DS's. */
+.tf-reveal {
+  min-width: var(--size-control-md);
+  padding-inline: 0;
+  gap: 0;
+  transition: padding var(--duration-base) var(--ease-standard), gap var(--duration-base) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
+}
+.tf-reveal .md-btn__label {
+  max-width: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition: max-width var(--duration-base) var(--ease-standard), opacity var(--duration-base) var(--ease-standard);
+}
+.tf-reveal:hover,
+.tf-reveal:focus-visible,
+.tf-reveal[aria-expanded="true"] {
+  padding-inline: var(--space-3);
+  gap: var(--space-2);
+}
+.tf-reveal.md-btn--sm { min-width: var(--size-control-sm); }
+.tf-reveal.md-btn--sm:hover,
+.tf-reveal.md-btn--sm:focus-visible,
+.tf-reveal.md-btn--sm[aria-expanded="true"] { gap: var(--space-1); }
+.tf-reveal:hover .md-btn__label,
+.tf-reveal:focus-visible .md-btn__label,
+.tf-reveal[aria-expanded="true"] .md-btn__label {
+  max-width: 16rem;
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tf-reveal, .tf-reveal .md-btn__label { transition: none; }
+}
+
+/* Tailwind preflight (the app has it): border-box everywhere */
+*,*::before,*::after{box-sizing:border-box}
+html{scrollbar-gutter:stable;color-scheme:light}
+html[data-theme=dark]{color-scheme:dark}
+body{margin:0;background:var(--surface-100);color:var(--ink);font:var(--text-body-ui);-webkit-font-smoothing:antialiased}
+::selection{background:color-mix(in oklch,var(--saffron) 35%,transparent)}
+.tf-shell__body{display:grid;grid-template-columns:var(--size-sidenav) minmax(0,1fr)}
+.tf-shell__nav{display:flex}
+.tf-shell__nav>.md-sidenav{min-height:100%}
+.tf-shell__main{background:var(--surface-000);min-width:0}
+@media (max-width:1023px){.tf-shell__body{grid-template-columns:minmax(0,1fr)}.tf-shell__nav{display:none}}
+@media (min-width:1024px){.md-header__menu{display:none}}
+@media (max-width:639px){.sp-hide-sm{display:none}}
+.tf-page{padding:var(--space-4) var(--space-3);display:flex;flex-direction:column;gap:var(--space-4)}
+@media (min-width:720px){.tf-page{padding:var(--space-5)}}
+.text-ink-muted{color:var(--ink-muted)} .text-ink{color:var(--ink)}
+.font-mono{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.sp-up{text-transform:uppercase;margin:0}
+.sp-stack-1{display:flex;flex-direction:column;gap:var(--space-1);min-width:0}
+.sp-desc .md-iconbtn{vertical-align:middle;margin-inline-start:var(--space-1)}
+.sp-viewbar{display:grid}
+.sp-viewbar>*{grid-area:1/1}
+.sp-actions{justify-self:end;align-self:start;display:flex;align-items:center;gap:var(--space-2);height:44px;padding-left:var(--space-3)}
+.sp-panel{display:flex;flex-direction:column;gap:var(--space-5);min-width:0}
+h2,h3{text-wrap:balance} p,li{text-wrap:pretty}
+.sp-h2count{color:var(--ink-muted);margin-inline-start:var(--space-1)}
+.sp-h3{margin:0;font:var(--text-label);color:var(--ink)}
+.sp-alllink{align-self:flex-start}
+.sp-strongnum{font-weight:600}
+.sp-dailyline{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--space-2) var(--space-4)}
+.sp-cap{margin:0;display:flex;flex-direction:column;gap:var(--space-2)}
+.sp-cap>span:last-child{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;color:var(--ink)}
+.sp-names{margin:0;display:flex;flex-wrap:wrap;gap:var(--space-1) var(--space-3);align-items:baseline}
+.only-mob,.only-mob-i{display:none}
+@media (max-width:767px){.only-desk,.only-desk-i{display:none}.only-mob{display:block}.only-mob-i{display:inline}}
+.tf-myday{--tf-lead:7.5rem}
+.tf-myday .tf-qrow__main{grid-template-columns:var(--tf-lead) minmax(0,1fr)}
+/* specimen capture only: the DS chart fade-in would be caught mid-way by the screenshot */
+.md-chart__marks{animation:none}
+.sp-tiles{display:grid;gap:var(--space-3);align-content:start}
+.tf-band--fix .tf-qrow__note{flex-basis:auto;margin-inline-start:auto}
+@media (max-width:767px){.tf-myday .tf-qrow__main::after{display:none}.tf-band--fix .tf-qrow__note{order:7;flex-basis:100%;margin:0}}
+/* specimen-only forced states: copies of the DS :hover / :focus-visible rules */
+.md-btn--secondary.sp-hover{background:var(--surface-200);border-color:var(--ink-muted)}
+.md-btn--primary.sp-hover{background:var(--tile-teal-hover)}
+.md-link.sp-hover{text-decoration-thickness:2px}
+.tf-stat-link.sp-hover>.md-stat{border-color:var(--line-strong)}
+.sp-focus{outline:2px solid var(--focus-ring);outline-offset:2px}
+.md-list__item.sp-hover{background:var(--surface-100)}
+/* specimen sheet */
+.sp-sheet{background:var(--surface-100);border-top:2px solid var(--grout);padding:var(--space-5) var(--space-3);display:flex;flex-direction:column;gap:var(--space-4)}
+@media (min-width:720px){.sp-sheet{padding:var(--space-5)}}
+.sp-sheet__head{display:flex;flex-direction:column;gap:var(--space-2)}
+.sp-sheet__grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr));gap:var(--space-4)}
+.sp-box{background:var(--surface-000);border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-4);min-width:0;display:flex;flex-direction:column;gap:var(--space-3)}
+.sp-boxtitle{margin:0;font:var(--text-label);color:var(--ink)}
+.sp-typelist,.sp-swatches{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--space-2)}
+.sp-typerow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--space-3);align-items:baseline;border-bottom:1px solid var(--line);padding-bottom:var(--space-2)}
+.sp-typerow:last-child{border-bottom:0;padding-bottom:0}
+.sp-typemeta{display:flex;flex-direction:column;gap:2px}
+.sp-typemeta code{font-family:var(--font-mono);color:var(--brand-strong);font-size:12px}
+.sp-swatch{display:flex;gap:var(--space-3);align-items:center}
+.sp-chipcolor{width:40px;height:40px;border-radius:var(--radius-sm);border:1px solid var(--line);flex:none}
+.sp-swatch__txt{display:flex;flex-direction:column}
+.sp-states{display:flex;flex-direction:column;gap:var(--space-4)}
+.sp-staterow{display:flex;flex-wrap:wrap;gap:var(--space-4);align-items:flex-end}
+.sp-state{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-2);min-width:0}
+.sp-duo{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:var(--space-3)}
+.sp-themed{background:var(--surface-000);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-3);display:flex;flex-direction:column;gap:var(--space-3);min-width:0}
+
+.c-ruler-mini{display:inline-flex;align-items:center;gap:2px;margin-inline-end:var(--space-2)}
+.c-cell{width:6px;height:12px;border-radius:1px;background:var(--line)}
+.c-cell.is-on{background:var(--ink-muted)}
+.c-cell.is-over{background:var(--status-partly)}
+.c-grout{width:2px;height:18px;background:var(--status-partly);margin-inline:1px;border-radius:1px}
+.c-agecell{display:inline-flex;align-items:center}
+.c-ruler{margin:0;display:flex;flex-direction:column;gap:var(--space-3);min-width:0}
+.c-plot{position:relative;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:auto 1fr;column-gap:var(--space-1);padding-top:0}
+.c-zone{grid-row:1;padding-bottom:var(--space-2)}
+.c-zone--in{grid-column:1/5}
+.c-zone--over{grid-column:5/8;padding-inline-start:var(--space-3);color:var(--status-partly)}
+.c-col{grid-row:2;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:var(--space-2);border-bottom:1px solid var(--line-strong);padding-top:var(--space-1)}
+.c-col .c-day{order:2;color:var(--ink-muted);padding-block:var(--space-1) 0;transform:translateY(100%);margin-bottom:-4px}
+.c-stack{display:flex;flex-direction:column-reverse;align-items:center;gap:4px;min-height:calc(var(--c-rows) * 32px)}
+.c-stack{justify-content:flex-start}
+.c-tile{width:28px;height:28px;border-radius:var(--radius-sm);flex:none}
+.c-tile--ns{background:var(--chart-1)}
+.c-tile--ip{background:var(--chart-2)}
+.c-col.is-over{background:color-mix(in oklch,var(--status-partly-subtle) 70%,transparent)}
+.c-col:nth-child(7){border-inline-start:0}
+.c-col.is-edge{position:relative}
+.c-col.is-edge::after{content:"";position:absolute;inset-block:calc(var(--space-5) * -1) 0;right:calc(var(--space-1) * -0.5 - 1px);width:2px;background:var(--status-partly)}
+.c-ruler--compact .c-tile{width:18px;height:18px}
+.c-ruler--compact .c-stack{min-height:calc(var(--c-rows) * 22px)}
+.c-col{padding-bottom:var(--space-2)}
+.c-days{display:none}
+
+.b-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-4);align-items:start}
+@media (min-width:1180px){.b-grid{grid-template-columns:minmax(0,1fr) 340px;gap:var(--space-5)}}
+.b-main{display:flex;flex-direction:column;gap:var(--space-3);min-width:0}
+.b-rail{display:flex;flex-direction:column;gap:var(--space-4);min-width:0}
+@media (min-width:768px) and (max-width:1179px){.b-rail{display:grid;grid-template-columns:1fr 1fr}}
+.tf-myday .b-agefirst .tf-qrow__main{grid-template-columns:44px 72px minmax(0,1fr)}
+.b-age{font-weight:600;white-space:nowrap}
+.tf-band--late .b-age,.tf-band--urgent .b-age{color:var(--ink)}
+@media (min-width:768px){.b-main .tf-band__head{grid-template-columns:132px minmax(0,1fr) auto}}
+.b-rail .tf-band--fix .tf-qrow__main{grid-template-columns:64px minmax(0,1fr)}
+.b-rail .tf-band__head{grid-template-columns:auto minmax(0,1fr)}
+.b-rail .tf-band__rule{grid-column:1/-1;text-align:left}
+.b-rail .tf-qrow__topic{display:none}
+@media (max-width:767px){.tf-myday .b-agefirst .tf-qrow__main{display:grid;grid-template-columns:40px 64px minmax(0,1fr);row-gap:0}.tf-myday .b-agefirst .tf-qrow__what{display:flex;flex-direction:column;align-items:flex-start;gap:2px}.tf-myday .b-agefirst .tf-qrow__main>*{order:0}.tf-myday .b-agefirst .tf-qrow__what>*{order:0}.tf-myday .b-agefirst .tf-qrow__topic{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}}
+
+.b-board{display:flex;flex-direction:column;gap:var(--space-4)}
+.b-cell{min-width:0;display:flex;flex-direction:column;gap:var(--space-3)}
+.b-cell>.tf-stat-link{flex:1}
+.b-span2{grid-column:span 2}.b-span3{grid-column:span 3}.b-span4{grid-column:1/-1}
+.b-sec{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-3) var(--space-4);padding-top:var(--space-4);border-top:1px solid var(--line)}
+.b-sec:first-child{border-top:0;padding-top:0}
+.b-sec>.tf-daily__head{grid-column:1/-1}
+.b-exit{display:flex;flex-direction:column;justify-content:space-between;gap:var(--space-3);padding:var(--space-4);border:1px solid var(--line);border-radius:var(--radius-md);background:var(--surface-100)}
+.b-exit p{margin:0}
+.b-exit .md-btn{align-self:flex-start}
+.b-stack{display:grid;gap:var(--space-3);grid-auto-rows:1fr}
+.b-pair{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));column-gap:var(--space-4)}
+.b-half{display:flex;flex-direction:column;gap:var(--space-3);min-width:0;padding-top:var(--space-4);border-top:1px solid var(--line)}
+.tf-myday .b-agefirst .tf-qrow__topic{flex:none}
+@media (max-width:599px){.b-stack{grid-auto-rows:auto}}
+.b-l2row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3)}
+.b-sec .md-stat{gap:0}
+@media (max-width:1179px){.b-sec,.b-pair{grid-template-columns:repeat(2,minmax(0,1fr))}.b-span3,.b-span2,.b-half,.b-sec>.b-stack{grid-column:1/-1}.b-pair{row-gap:var(--space-4)}}
+@media (max-width:767px){.b-p1,.b-exit{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<link rel="preload" as="image" href="../../../public/brand/ticketflow-mark.svg"/><header class="md-header tf-shell__header"><button type="button" aria-label="Menu" title="Menu" class="md-btn md-iconbtn md-btn--ghost md-btn--md md-header__menu"><svg class="md-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="4" x2="20" y1="12" y2="12"/> <line x1="4" x2="20" y1="6" y2="6"/> <line x1="4" x2="20" y1="18" y2="18"/></svg></button><a href="#" class="md-header__brand"><img src="../../../public/brand/ticketflow-mark.svg" alt="" class="md-header__mark"/><span class="md-header__name">TicketFlow</span><span class="md-header__product">L1 Support</span></a><div class="md-header__end"><button type="button" class="md-btn md-btn--ghost md-btn--sm"><svg class="md-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/> <circle cx="12" cy="7" r="4"/></svg><span class="md-btn__label"><span class="sp-hide-sm">Abdellah EL Bahli</span></span><span class="md-btn__end md-btn__end--chevron-down" aria-hidden="true"><svg class="md-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span></button></div></header><div class="tf-shell__body"><div class="tf-shell__nav"><nav class="md-sidenav" aria-label="Main navigation"><div class="md-sidenav__section"><ul><li><a href="#" class="md-sidenav__item is-active" aria-current="page"><svg class="md-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect width="7" height="7" x="3" y="3" rx="1"/> <rect width="7" height="7" x="14" y="3" rx="1"/> <rect width="7" height="7" x="14" y="14" rx="1"/> <rect width="7" height="7" x="3" y="14" rx="1"/></svg><span class="md-sidenav__label">Dashboard</span></a></li><li><a href="#" class="md-sidenav__item"><svg class="md-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/> <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/> <path d="m9 14 2 2 4-4"/></svg><span class="md-sidenav__label">Tickets</span></a></li><li><a href="#" class="md-sidenav__item"><svg class="md-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/> <path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/> <path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg><span class="md-sidenav__label">Library</span></a></li></ul></div></nav></div><main class="tf-shell__main"><div class="tf-page"><header class="sp-pagehead"><div class="sp-stack-1"><p class="eyebrow sp-up" style="color:var(--brand-strong)">LLD support</p><h1 class="heading-md" style="margin:0">Today</h1><p class="body-sm text-ink-muted sp-desc" style="margin:0"><span>Your tickets · <span class="only-desk-i">Wednesday 16 Dec 2026</span><span class="only-mob-i">Wed 16 Dec</span> · Updated <time dateTime="2026-12-16T09:42">09:42</time><span aria-hidden="true"> · 35 min ago</span></span><button type="button" aria-label="Refresh data" title="Refresh data" class="md-btn md-iconbtn md-btn--ghost md-btn--sm"><svg class="md-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/> <path d="M21 3v5h-5"/> <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/> <path d="M8 16H3v5"/></svg></button></p></div></header><div class="sp-viewbar"><div role="tablist" aria-label="Dashboard view" class="md-tabs"><button role="tab" type="button" id="dashboard-view-tab-today" aria-selected="true" tabindex="0" class="md-tab is-selected">Today</button><button role="tab" type="button" id="dashboard-view-tab-trends" aria-selected="false" tabindex="-1" class="md-tab">Trends</button></div><div class="sp-actions"><button type="button" class="md-btn md-btn--secondary md-btn--sm tf-reveal" aria-label="Export Today as a workbook"><svg class="md-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/> <polyline points="7 10 12 15 17 10"/> <line x1="12" x2="12" y1="15" y2="3"/></svg><span class="md-btn__label">Export</span></button><button type="button" class="md-btn md-btn--primary md-btn--sm tf-reveal"><svg class="md-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/> <path d="M12 5v14"/></svg><span class="md-btn__label">New ticket</span></button></div></div><div role="tabpanel" id="dashboard-view-panel-today" aria-labelledby="dashboard-view-tab-today" class="sp-panel"><div class="b-grid tf-myday tf-daily"><section class="b-main" aria-labelledby="my-needs"><div class="tf-daily__head"><h2 id="my-needs" class="tf-daily__h2" tabindex="-1">Needs you today <span class="font-mono sp-h2count"><span aria-hidden="true">6</span><span class="sr-only">, 6 tickets need you today</span></span></h2><button type="button" aria-label="How this is counted" title="How this is counted" class="md-btn md-iconbtn md-btn--ghost md-btn--sm"><svg class="md-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/> <path d="M12 16v-4"/> <path d="M12 8h.01"/></svg></button></div><dl class="tf-daily__summary body-sm"><div><dt><span class="md-pill md-pill--success"><svg class="md-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>Clear</span></span></dt><dd><ul class="tf-daily__clear" role="list" aria-label="What is clear"><li>No reminder due</li><li>no L2 return to answer</li></ul></dd></div></dl><div class="tf-daily__bands"><div class="md-list md-list--compact tf-band tf-band--urgent tf-band--overdue"><div class="md-list__header" id="md_R_7f9_-h"><div class="tf-band__head"><span class="tf-band__pill"><span class="md-pill md-pill--danger"><svg class="md-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/> <path d="m6 6 12 12"/></svg><span>Overdue</span></span></span><h3 class="tf-band__title" tabindex="-1">Urgent, not picked up<span class="tf-band__count font-mono"><span aria-hidden="true">1</span><span class="sr-only">, 1 tickets</span></span></h3><p class="tf-band__rule body-sm">Start on the day it arrives</p></div></div><ul class="md-list__items" aria-labelledby="md_R_7f9_-h"><li class="md-list__item is-interactive tf-qrow b-agefirst"><span class="md-list__main"><a class="md-list__title md-list__link" href="/tickets/31905"><span class="tf-qrow__main"><span class="b-age" aria-hidden="true"><span class="font-mono">3</span><span class="tf-age__unit">d</span></span><span class="tf-qrow__num font-mono">#31905</span><span class="tf-qrow__what"><span class="sr-only">, </span><span class="tf-qrow__partner">UNIT-T</span><span class="tf-qrow__topic" title="Duct / Cable Operations"><span class="sr-only">, </span>Duct / Cable Operations</span></span></span></a></span><span class="md-list__meta"><span class="sr-only">Age: 3 business days</span></span></li></ul></div><div class="md-list md-list--compact tf-band tf-band--late"><div class="md-list__header" id="md_R_bf9_-h"><div class="tf-band__head"><span class="tf-band__pill"><span class="md-pill md-pill--warning"><svg class="md-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/> <polyline points="12 6 12 12 16 14"/></svg><span>Late</span></span></span><h3 class="tf-band__title" tabindex="-1">Over 3 business days<span class="tf-band__count font-mono"><span aria-hidden="true">2</span><span class="sr-only">, 2 tickets</span></span></h3><p class="tf-band__rule body-sm">Oldest first</p></div></div><ul class="md-list__items" aria-labelledby="md_R_bf9_-h"><li class="md-list__item is-interactive tf-qrow b-agefirst"><span class="md-list__main"><a class="md-list__title md-list__link" href="/tickets/31898"><span class="tf-qrow__main"><span class="b-age" aria-hidden="true"><span class="font-mono">6</span><span class="tf-age__unit">d</span></span><span class="tf-qrow__num font-mono">#31898</span><span class="tf-qrow__what"><span class="sr-only">, </span><span class="tf-qrow__partner">YUNGO</span><span class="tf-qrow__topic" title="Export / Schemes"><span class="sr-only">, </span>Export / Schemes</span><span class="tf-qrow__status"><span class="sr-only">, </span><span class="md-pill md-pill--info"><span class="md-pill__dot" aria-hidden="true"></span><span>In progress</span></span></span></span></span></a></span><span class="md-list__meta"><span class="sr-only">Age: 6 business days</span></span></li><li class="md-list__item is-interactive tf-qrow b-agefirst"><span class="md-list__main"><a class="md-list__title md-list__link" href="/tickets/31903"><span class="tf-qrow__main"><span class="b-age" aria-hidden="true"><span class="font-mono">4</span><span class="tf-age__unit">d</span></span><span class="tf-qrow__num font-mono">#31903</span><span class="tf-qrow__what"><span class="sr-only">, </span><span class="tf-qrow__partner">HETA</span><span class="tf-qrow__topic" title="YAML / Import Error"><span class="sr-only">, </span>YAML / Import Error</span><span class="tf-qrow__status"><span class="sr-only">, </span><span class="md-pill md-pill--neutral"><span class="md-pill__dot" aria-hidden="true"></span><span>Not started</span></span></span></span></span></a></span><span class="md-list__meta"><span class="sr-only">Age: 4 business days</span></span></li></ul></div><div class="md-list md-list--compact tf-band tf-band--waiting"><div class="md-list__header" id="md_R_ff9_-h"><div class="tf-band__head"><span class="tf-band__pill"><span class="md-pill md-pill--neutral"><svg class="md-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/> <polyline points="12 6 12 12 16 14"/></svg><span>Waiting</span></span></span><h3 class="tf-band__title" tabindex="-1">Not started, up to 3 business days<span class="tf-band__count font-mono"><span aria-hidden="true">3</span><span class="sr-only">, 3 tickets</span></span></h3><p class="tf-band__rule body-sm">Get them started</p></div></div><ul class="md-list__items" aria-labelledby="md_R_ff9_-h"><li class="md-list__item is-interactive tf-qrow b-agefirst"><span class="md-list__main"><a class="md-list__title md-list__link" href="/tickets/31906"><span class="tf-qrow__main"><span class="b-age" aria-hidden="true"><span class="font-mono">3</span><span class="tf-age__unit">d</span></span><span class="tf-qrow__num font-mono">#31906</span><span class="tf-qrow__what"><span class="sr-only">, </span><span class="tf-qrow__partner">WKF</span></span></span></a></span><span class="md-list__meta"><span class="sr-only">Age: 3 business days</span></span></li><li class="md-list__item is-interactive tf-qrow b-agefirst"><span class="md-list__main"><a class="md-list__title md-list__link" href="/tickets/31907"><span class="tf-qrow__main"><span class="b-age" aria-hidden="true"><span class="font-mono">3</span><span class="tf-age__unit">d</span></span><span class="tf-qrow__num font-mono">#31907</span><span class="tf-qrow__what"><span class="sr-only">, </span><span class="tf-qrow__partner">BESIX</span><span class="tf-qrow__topic" title="Duct / Cable Operations"><span class="sr-only">, </span>Duct / Cable Operations</span></span></span></a></span><span class="md-list__meta"><span class="sr-only">Age: 3 business days</span></span></li><li class="md-list__item is-interactive tf-qrow b-agefirst"><span class="md-list__main"><a class="md-list__title md-list__link" href="/tickets/31908"><span class="tf-qrow__main"><span class="b-age" aria-hidden="true"><span class="font-mono">3</span><span class="tf-age__unit">d</span></span><span class="tf-qrow__num font-mono">#31908</span><span class="tf-qrow__what"><span class="sr-only">, </span><span class="tf-qrow__partner">YUNGO</span><span class="tf-qrow__topic" title="Sheath / Cable Connectivity"><span class="sr-only">, </span>Sheath / Cable Connectivity</span></span></span></a></span><span class="md-list__meta"><span class="sr-only">Age: 3 business days</span></span></li></ul></div></div></section><aside class="b-rail" aria-label="Also yours"><section class="tf-daily__railsec" aria-label="Complete the record"><div class="md-list md-list--compact tf-band tf-band--fix"><div class="md-list__header" id="md_R_1n9_-h"><div class="tf-band__head"><span class="tf-band__pill"><span class="md-pill md-pill--neutral"><svg class="md-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/> <path d="M12 16v-4"/> <path d="M12 8h.01"/></svg><span>Fix</span></span></span><h3 class="tf-band__title" tabindex="-1">Complete the record<span class="tf-band__count font-mono"><span aria-hidden="true">6</span><span class="sr-only">, 6 tickets</span></span></h3><p class="tf-band__rule body-sm">So L2 and the team can follow</p></div></div><ul class="md-list__items" aria-labelledby="md_R_1n9_-h"><li class="md-list__item is-interactive tf-qrow"><span class="md-list__main"><a class="md-list__title md-list__link" href="/tickets/30046"><span class="tf-qrow__main"><span class="tf-qrow__num font-mono">#30046</span><span class="tf-qrow__what"><span class="sr-only">, </span><span class="tf-qrow__partner">CIRCET</span><span class="tf-qrow__topic" title="Export / Schemes"><span class="sr-only">, </span>Export / Schemes</span><span class="tf-qrow__note"><span class="sr-only">, </span>No Jira link</span></span></span></a></span></li><li class="md-list__item is-interactive tf-qrow"><span class="md-list__main"><a class="md-list__title md-list__link" href="/tickets/30083"><span class="tf-qrow__main"><span class="tf-qrow__num font-mono">#30083</span><span class="tf-qrow__what"><span class="sr-only">, </span><span class="tf-qrow__partner">ESC</span><span class="tf-qrow__topic" title="Splicing Issues"><span class="sr-only">, </span>Splicing Issues</span><span class="tf-qrow__note"><span class="sr-only">, </span>No Jira link</span></span></span></a></span></li><li class="md-list__item is-interactive tf-qrow"><span class="md-list__main"><a class="md-list__title md-list__link" href="/tickets/10502"><span class="tf-qrow__main"><span class="tf-qrow__num font-mono">#10502</span><span class="tf-qrow__what"><span class="sr-only">, </span><span class="tf-qrow__partner">JACOPS</span><span class="tf-qrow__topic" title="Sheath / Cable Connectivity"><span class="sr-only">, </span>Sheath / Cable Connectivity</span><span class="tf-qrow__note"><span class="sr-only">, </span>No Jira link</span></span></span></a></span></li><li class="md-list__item is-interactive tf-qrow"><span class="md-list__main"><a class="md-list__title md-list__link" href="/tickets/10529"><span class="tf-qrow__main"><span class="tf-qrow__num font-mono">#10529</span><span class="tf-qrow__what"><span class="sr-only">, </span><span class="tf-qrow__partner">BYON</span><span class="tf-qrow__topic" title="Export / Schemes"><span class="sr-only">, </span>Export / Schemes</span><span class="tf-qrow__note"><span class="sr-only">, </span>No Jira link</span></span></span></a></span></li><li class="md-list__item is-interactive tf-qrow"><span class="md-list__main"><a class="md-list__title md-list__link" href="/tickets/30896"><span class="tf-qrow__main"><span class="tf-qrow__num font-mono">#30896</span><span class="tf-qrow__what"><span class="sr-only">, </span><span class="tf-qrow__partner">UNIT-T</span><span class="tf-qrow__topic" title="Export / Schemes"><span class="sr-only">, </span>Export / Schemes</span><span class="tf-qrow__note"><span class="sr-only">, </span>No Jira link</span></span></span></a></span></li><li class="md-list__item is-interactive tf-qrow"><span class="md-list__main"><a class="md-list__title md-list__link" href="/tickets/31232"><span class="tf-qrow__main"><span class="tf-qrow__num font-mono">#31232</span><span class="tf-qrow__what"><span class="sr-only">, </span><span class="tf-qrow__partner">CIRCET</span><span class="tf-qrow__topic" title="Comsof Issue"><span class="sr-only">, </span>Comsof Issue</span><span class="tf-qrow__note"><span class="sr-only">, </span>No Jira link</span></span></span></a></span></li></ul></div></section><section class="tf-daily__railsec" aria-labelledby="my-other"><h2 id="my-other" class="tf-daily__h2">Your other open tickets</h2><div class="md-list md-list--compact"><ul class="md-list__items" aria-label="Your other open tickets"><li class="md-list__item"><span class="md-list__main"><span class="md-list__title"><span style="font-weight:400">In progress, inside the promise</span></span></span><span class="md-list__meta"><a class="md-link md-link--inline tf-countlink " href="/tickets?ids=…" aria-label="1 ticket in progress, inside the promise, open in the ticket list">1</a></span></li><li class="md-list__item"><span class="md-list__main"><span class="md-list__title"><span style="font-weight:400">At L2, Jira linked</span></span></span><span class="md-list__meta"><a class="md-link md-link--inline tf-countlink " href="/tickets?ids=…" aria-label="87 tickets at l2, jira linked, open in the ticket list">87</a></span></li></ul></div><a class="md-link md-link--inline sp-alllink" href="/tickets">All your tickets</a></section><section class="tf-daily__railsec" aria-labelledby="my-closing"><h2 id="my-closing" class="tf-daily__h2">Closing for good tonight <span class="font-mono text-ink-muted">2</span></h2><p class="body-sm text-ink-muted tf-daily__caption">Their reopen window ends today</p><div class="md-list md-list--compact"><ul class="md-list__items" aria-label="Tickets closing for good tonight"><li class="md-list__item is-interactive"><span class="md-list__main"><a class="md-list__title md-list__link" href="/tickets/31901"><span class="tf-closing__title"><span class="font-mono">#31901</span><span class="sr-only">, </span><span>HETA</span></span></a></span><span class="md-list__meta"><span class="body-sm text-ink-muted">Solved 11 Dec</span></span></li><li class="md-list__item is-interactive"><span class="md-list__main"><a class="md-list__title md-list__link" href="/tickets/31902"><span class="tf-closing__title"><span class="font-mono">#31902</span><span class="sr-only">, </span><span>EQUANS</span></span></a></span><span class="md-list__meta"><span class="body-sm text-ink-muted">Solved 11 Dec</span></span></li></ul></div></section></aside></div></div></div></main></div><section class="sp-sheet" aria-label="Specimen sheet"><header class="sp-sheet__head"><p class="eyebrow sp-up" style="color:var(--brand-strong)">Specimen sheet · not part of the product</p><h2 class="heading-md" style="margin:0">B · Instrument panel · My day (engineer)</h2><p class="body text-ink-muted" style="margin:0;max-width:72ch">A control-room panel on a strict four-column grid: every figure is a tile, every tile is a link, and all four questions fit on one 1440×900 screen. The top strip reads left to right and ends at the exit (Daily operations). My day goes compact: age leads each row, the work queue owns the main column and the record-keeping sits in the rail.</p></header><div class="sp-sheet__grid"><div class="sp-box"><h3 class="sp-boxtitle">Type roles (M.Design classes, Figtree + JetBrains Mono)</h3><ul class="sp-typelist"><li class="sp-typerow"><span class="heading-md">Today</span><span class="sp-typemeta"><code>.heading-md</code><span class="caption text-ink-muted">26/32 · 700 · page H1 (unchanged)</span></span></li><li class="sp-typerow"><span class="heading-sm">Is the promise holding?</span><span class="sp-typemeta"><code>.heading-sm</code><span class="caption text-ink-muted">20/28 · 700 · section H2s</span></span></li><li class="sp-typerow"><span class="label">Urgent, not picked up 1</span><span class="sp-typemeta"><code>.label</code><span class="caption text-ink-muted">14/20 · 600 · band H3s, Stat labels, chart H3s</span></span></li><li class="sp-typerow"><span class="body-ui">UNIT-T  Duct / Cable Operations</span><span class="sp-typemeta"><code>.body-ui</code><span class="caption text-ink-muted">15/22 · 400 · rows, lines</span></span></li><li class="sp-typerow"><span class="body-sm">of 17 tickets being worked on</span><span class="sp-typemeta"><code>.body-sm</code><span class="caption text-ink-muted">14/20 · 400 · sources, rules, captions (ink-muted)</span></span></li><li class="sp-typerow"><span class="caption">Overdue</span><span class="sp-typemeta"><code>.caption</code><span class="caption text-ink-muted">12/16 · 600 · pills, chart ticks</span></span></li><li class="sp-typerow"><span class="data">#31905  3 d  239</span><span class="sp-typemeta"><code>.data</code><span class="caption text-ink-muted">14/20 · 500 mono · ticket numbers, ages, count links</span></span></li></ul></div><div class="sp-box"><h3 class="sp-boxtitle">Tokens used on this page</h3><ul class="sp-swatches"><li class="sp-swatch"><span class="sp-chipcolor" style="background:var(--surface-000)"></span><span class="sp-swatch__txt"><code class="label">--surface-000</code><span class="body-sm text-ink-muted">page surface, lists, Stat tiles</span><span class="caption text-ink-muted">#ffffff · dark #152c34</span></span></li><li class="sp-swatch"><span class="sp-chipcolor" style="background:var(--surface-200)"></span><span class="sp-swatch__txt"><code class="label">--surface-200</code><span class="body-sm text-ink-muted">band headers, List headers</span><span class="caption text-ink-muted">#f3ebcf · dark #183139</span></span></li><li class="sp-swatch"><span class="sp-chipcolor" style="background:var(--line)"></span><span class="sp-swatch__txt"><code class="label">--line</code><span class="body-sm text-ink-muted">hairlines between rows and sections</span><span class="caption text-ink-muted">#dcd3b8 · dark #2a4650</span></span></li><li class="sp-swatch"><span class="sp-chipcolor" style="background:var(--ink)"></span><span class="sp-swatch__txt"><code class="label">--ink</code><span class="body-sm text-ink-muted">text (13.0:1 / 12.0:1 on s000)</span><span class="caption text-ink-muted">#1f3f4a · dark #f3ebcf</span></span></li><li class="sp-swatch"><span class="sp-chipcolor" style="background:var(--ink-muted)"></span><span class="sp-swatch__txt"><code class="label">--ink-muted</code><span class="body-sm text-ink-muted">topics, captions, sources (5.9:1 / 7.0:1)</span><span class="caption text-ink-muted">#556b71 · dark #a9bcbf</span></span></li><li class="sp-swatch"><span class="sp-chipcolor" style="background:var(--brand-strong)"></span><span class="sp-swatch__txt"><code class="label">--brand-strong</code><span class="body-sm text-ink-muted">links, count links (7.2:1 / 6.3:1)</span><span class="caption text-ink-muted">#2f5f70 · dark #7fb3c4</span></span></li><li class="sp-swatch"><span class="sp-chipcolor" style="background:var(--status-no-subtle)"></span><span class="sp-swatch__txt"><code class="label">--status-no-subtle</code><span class="body-sm text-ink-muted">Overdue band ground (ink on it)</span><span class="caption text-ink-muted">#f6e0da · dark #3d221c</span></span></li><li class="sp-swatch"><span class="sp-chipcolor" style="background:var(--status-partly-subtle)"></span><span class="sp-swatch__txt"><code class="label">--status-partly-subtle</code><span class="body-sm text-ink-muted">Late / High load pill ground</span><span class="caption text-ink-muted">#f8ecc4 · dark #3a3110</span></span></li></ul></div></div><div class="sp-box"><h3 class="sp-boxtitle">Controls by state (static copies of the DS rules)</h3><div class="sp-states"><div class="sp-staterow"><div class="sp-state"><button type="button" class="md-btn md-btn--primary md-btn--sm"><svg class="md-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/> <path d="M12 5v14"/></svg><span class="md-btn__label">New ticket</span></button><span class="caption text-ink-muted">primary · default</span></div><div class="sp-state"><button type="button" class="md-btn md-btn--primary md-btn--sm sp-hover"><svg class="md-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/> <path d="M12 5v14"/></svg><span class="md-btn__label">New ticket</span></button><span class="caption text-ink-muted">hover</span></div><div class="sp-state"><button type="button" class="md-btn md-btn--primary md-btn--sm sp-focus"><svg class="md-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/> <path d="M12 5v14"/></svg><span class="md-btn__label">New ticket</span></button><span class="caption text-ink-muted">focus</span></div><div class="sp-state"><button type="button" class="md-btn md-btn--secondary md-btn--md"><span class="md-btn__label">Open Daily operations</span><span class="md-btn__end md-btn__end--arrow-right" aria-hidden="true"><svg class="md-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/> <path d="m12 5 7 7-7 7"/></svg></span></button><span class="caption text-ink-muted">secondary · default</span></div><div class="sp-state"><button type="button" class="md-btn md-btn--secondary md-btn--md sp-hover"><span class="md-btn__label">Open Daily operations</span><span class="md-btn__end md-btn__end--arrow-right" aria-hidden="true"><svg class="md-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/> <path d="m12 5 7 7-7 7"/></svg></span></button><span class="caption text-ink-muted">hover</span></div><div class="sp-state"><button type="button" class="md-btn md-btn--secondary md-btn--md sp-focus"><span class="md-btn__label">Open Daily operations</span><span class="md-btn__end md-btn__end--arrow-right" aria-hidden="true"><svg class="md-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/> <path d="m12 5 7 7-7 7"/></svg></span></button><span class="caption text-ink-muted">focus</span></div></div><div class="sp-staterow"><div class="sp-state"><button type="button" class="md-btn md-btn--secondary md-btn--sm"><svg class="md-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span class="md-btn__label">Reminder sent</span></button><span class="caption text-ink-muted">Reminder sent</span></div><div class="sp-state"><button type="button" class="md-btn md-btn--secondary md-btn--sm sp-hover"><svg class="md-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span class="md-btn__label">Reminder sent</span></button><span class="caption text-ink-muted">hover</span></div><div class="sp-state"><button type="button" class="md-btn md-btn--secondary md-btn--sm sp-focus"><svg class="md-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span class="md-btn__label">Reminder sent</span></button><span class="caption text-ink-muted">focus</span></div><div class="sp-state"><button type="button" class="md-btn md-btn--secondary md-btn--sm is-loading" disabled="" aria-busy="true"><span class="md-loader" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="md-btn__label">Reminder sent</span></button><span class="caption text-ink-muted">loading</span></div><div class="sp-state"><a class="md-link md-link--inline tf-countlink " href="#">87</a><span class="caption text-ink-muted">count link</span></div><div class="sp-state"><a class="md-link md-link--inline tf-countlink sp-hover" href="#">87</a><span class="caption text-ink-muted">hover</span></div><div class="sp-state"><a class="md-link md-link--inline tf-countlink sp-focus" href="#">87</a><span class="caption text-ink-muted">focus</span></div></div></div><p class="body-sm text-ink-muted" style="margin:0">No text input: neither page has a form (copy.md, &quot;No form fields on these pages&quot;). Showing one would sell a control the page does not use.</p></div><div class="sp-box"><h3 class="sp-boxtitle">Signature element, light and dark</h3><div class="sp-duo"><div data-theme="light" class="sp-themed"><span class="caption text-ink-muted">Light</span><div class="tf-myday"><div class="md-list md-list--compact tf-band tf-band--late"><div class="md-list__header" id="md_R_16i_-h"><div class="tf-band__head"><span class="tf-band__pill"><span class="md-pill md-pill--warning"><svg class="md-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/> <polyline points="12 6 12 12 16 14"/></svg><span>Late</span></span></span><h3 class="tf-band__title" tabindex="-1">Over 3 business days<span class="tf-band__count font-mono"><span aria-hidden="true">2</span><span class="sr-only">, 2 tickets</span></span></h3><p class="tf-band__rule body-sm">Oldest first</p></div></div><ul class="md-list__items" aria-labelledby="md_R_16i_-h"><li class="md-list__item is-interactive tf-qrow b-agefirst"><span class="md-list__main"><a class="md-list__title md-list__link" href="/tickets/31898"><span class="tf-qrow__main"><span class="b-age" aria-hidden="true"><span class="font-mono">6</span><span class="tf-age__unit">d</span></span><span class="tf-qrow__num font-mono">#31898</span><span class="tf-qrow__what"><span class="sr-only">, </span><span class="tf-qrow__partner">YUNGO</span><span class="tf-qrow__topic" title="Export / Schemes"><span class="sr-only">, </span>Export / Schemes</span><span class="tf-qrow__status"><span class="sr-only">, </span><span class="md-pill md-pill--info"><span class="md-pill__dot" aria-hidden="true"></span><span>In progress</span></span></span></span></span></a></span><span class="md-list__meta"><span class="sr-only">Age: 6 business days</span></span></li><li class="md-list__item is-interactive tf-qrow b-agefirst"><span class="md-list__main"><a class="md-list__title md-list__link" href="/tickets/31903"><span class="tf-qrow__main"><span class="b-age" aria-hidden="true"><span class="font-mono">4</span><span class="tf-age__unit">d</span></span><span class="tf-qrow__num font-mono">#31903</span><span class="tf-qrow__what"><span class="sr-only">, </span><span class="tf-qrow__partner">HETA</span><span class="tf-qrow__topic" title="YAML / Import Error"><span class="sr-only">, </span>YAML / Import Error</span><span class="tf-qrow__status"><span class="sr-only">, </span><span class="md-pill md-pill--neutral"><span class="md-pill__dot" aria-hidden="true"></span><span>Not started</span></span></span></span></span></a></span><span class="md-list__meta"><span class="sr-only">Age: 4 business days</span></span></li></ul></div></div></div><div data-theme="dark" class="sp-themed"><span class="caption text-ink-muted">Dark</span><div class="tf-myday"><div class="md-list md-list--compact tf-band tf-band--late"><div class="md-list__header" id="md_R_1ai_-h"><div class="tf-band__head"><span class="tf-band__pill"><span class="md-pill md-pill--warning"><svg class="md-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/> <polyline points="12 6 12 12 16 14"/></svg><span>Late</span></span></span><h3 class="tf-band__title" tabindex="-1">Over 3 business days<span class="tf-band__count font-mono"><span aria-hidden="true">2</span><span class="sr-only">, 2 tickets</span></span></h3><p class="tf-band__rule body-sm">Oldest first</p></div></div><ul class="md-list__items" aria-labelledby="md_R_1ai_-h"><li class="md-list__item is-interactive tf-qrow b-agefirst"><span class="md-list__main"><a class="md-list__title md-list__link" href="/tickets/31898"><span class="tf-qrow__main"><span class="b-age" aria-hidden="true"><span class="font-mono">6</span><span class="tf-age__unit">d</span></span><span class="tf-qrow__num font-mono">#31898</span><span class="tf-qrow__what"><span class="sr-only">, </span><span class="tf-qrow__partner">YUNGO</span><span class="tf-qrow__topic" title="Export / Schemes"><span class="sr-only">, </span>Export / Schemes</span><span class="tf-qrow__status"><span class="sr-only">, </span><span class="md-pill md-pill--info"><span class="md-pill__dot" aria-hidden="true"></span><span>In progress</span></span></span></span></span></a></span><span class="md-list__meta"><span class="sr-only">Age: 6 business days</span></span></li><li class="md-list__item is-interactive tf-qrow b-agefirst"><span class="md-list__main"><a class="md-list__title md-list__link" href="/tickets/31903"><span class="tf-qrow__main"><span class="b-age" aria-hidden="true"><span class="font-mono">4</span><span class="tf-age__unit">d</span></span><span class="tf-qrow__num font-mono">#31903</span><span class="tf-qrow__what"><span class="sr-only">, </span><span class="tf-qrow__partner">HETA</span><span class="tf-qrow__topic" title="YAML / Import Error"><span class="sr-only">, </span>YAML / Import Error</span><span class="tf-qrow__status"><span class="sr-only">, </span><span class="md-pill md-pill--neutral"><span class="md-pill__dot" aria-hidden="true"></span><span>Not started</span></span></span></span></span></a></span><span class="md-list__meta"><span class="sr-only">Age: 4 business days</span></span></li></ul></div></div></div></div></div></section>
+</body>
+</html>

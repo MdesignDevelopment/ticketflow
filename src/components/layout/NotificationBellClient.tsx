@@ -1,150 +1,132 @@
 'use client'
 
-import { useState, useRef, useEffect } from 'react'
-import Link from 'next/link'
+import { Badge, Button, EmptyState, IconButton, List, ListItem, Popover, useToast } from '@mdesign-solutions/ui'
+import { useRouter } from 'next/navigation'
+import { useState } from 'react'
 
-interface Ticket {
+export interface BellItem {
+  /** assigned: a stored notification (id = its row id). help / onHold: computed (id = its read key). */
+  kind: 'assigned' | 'help' | 'onHold'
   id: string
+  ticketId: string
   ticketNumber: string
-  onHoldAt: string
-  engineerName: string
+  /** Second line; null for none. */
+  text: string | null
+  /** ISO: assigned at, help asked at, or on hold since. */
+  since: string
 }
 
-export default function NotificationBellClient({
-  tickets,
-  isAdmin,
-}: {
-  tickets: Ticket[]
-  isAdmin: boolean
-}) {
+const SECTIONS: Array<{ kind: BellItem['kind']; title: string; label: string }> = [
+  { kind: 'assigned', title: 'Assigned to you', label: 'Tickets assigned to you' },
+  { kind: 'help', title: 'Asking for help: join as a co-engineer', label: 'Tickets asking for help' },
+  { kind: 'onHold', title: 'On hold for over 7 days', label: 'Tickets on hold' },
+]
+
+const daysSince = (iso: string) => Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000)
+const ago = (iso: string) => { const d = daysSince(iso); return d === 0 ? 'today' : d === 1 ? '1 day' : `${d} days` }
+const s = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+
+/**
+ * Header bell: unread assignments, help requests and long on-hold tickets, each with "Mark as read".
+ * Always shown; with nothing unread it has no badge and opens to an empty state.
+ */
+export default function NotificationBellClient({ items }: { items: BellItem[] }) {
   const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
-  const count = tickets.length
+  // Read here but not yet gone from the server's list (until the refresh lands).
+  const [hidden, setHidden] = useState<Set<string>>(() => new Set())
+  const router = useRouter()
+  const { toast } = useToast()
 
-  useEffect(() => {
-    if (!open) return
-    const handler = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false)
+  const shown = items.filter(i => !hidden.has(i.id))
+  const count = shown.length
+
+  async function markRead(list: BellItem[]) {
+    setHidden(prev => new Set([...prev, ...list.map(i => i.id)]))
+    try {
+      const res = await fetch('/api/notifications/read', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ids: list.filter(i => i.kind === 'assigned').map(i => i.id),
+          keys: list.filter(i => i.kind !== 'assigned').map(i => i.id),
+        }),
+      })
+      if (!res.ok) throw new Error()
+      router.refresh()
+    } catch {
+      setHidden(prev => { const next = new Set(prev); list.forEach(i => next.delete(i.id)); return next })
+      toast({ tone: 'danger', title: 'Not marked as read', message: 'Try again.' })
     }
-    document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
-  }, [open])
+  }
 
-  if (count === 0) return null
+  function openTicket(item: BellItem) {
+    setOpen(false)
+    void markRead([item])
+    router.push(`/tickets/${item.ticketId}`)
+  }
 
-  const days = (iso: string) =>
-    Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000)
-
-  const scrollable = tickets.length > 5
+  const byKind = (kind: BellItem['kind']) => shown.filter(i => i.kind === kind)
+  const label = SECTIONS
+    .map(sec => ({ sec, n: byKind(sec.kind).length }))
+    .filter(x => x.n > 0)
+    .map(({ sec, n }) => sec.kind === 'assigned' ? `${s(n, 'ticket')} assigned to you`
+      : sec.kind === 'help' ? `${s(n, 'ticket')} asking for help`
+      : `${s(n, 'ticket')} on hold for over 7 days`)
+    .join(', ')
+  const triggerLabel = count > 0 ? `${label}. Open notifications` : 'Notifications, none unread'
 
   return (
-    <div ref={ref} style={{ position: 'relative' }}>
-      {/* Bell button */}
-      <button
-        onClick={() => setOpen(o => !o)}
-        style={{
-          position: 'relative',
-          background: open ? '#fff7ed' : 'var(--card)',
-          border: `1px solid ${open ? '#fdba74' : 'var(--border)'}`,
-          borderRadius: '8px',
-          padding: '7px 10px',
-          cursor: 'pointer',
-          display: 'flex',
-          alignItems: 'center',
-          boxShadow: '0 1px 4px rgba(0,0,0,0.08)',
-          transition: 'background 0.15s, border-color 0.15s',
-        }}
+    <span className="relative inline-flex">
+      <Popover
+        open={open}
+        onOpenChange={setOpen}
+        placement="bottom-end"
+        width={360}
+        title="Notifications"
+        trigger={<IconButton icon="bell" label={triggerLabel} variant="secondary" size="sm" />}
       >
-        <svg
-          width="16" height="16" viewBox="0 0 24 24"
-          fill="none" stroke="#ea580c" strokeWidth="2"
-          strokeLinecap="round" strokeLinejoin="round"
-        >
-          <path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9" />
-          <path d="M13.73 21a2 2 0 01-3.46 0" />
-        </svg>
-        {/* Count badge */}
-        <span style={{
-          position: 'absolute', top: '-7px', right: '-7px',
-          background: '#ea580c', color: '#fff',
-          fontSize: '10px', fontWeight: 700,
-          borderRadius: '999px', minWidth: '17px', height: '17px',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          padding: '0 4px', lineHeight: 1,
-          boxShadow: '0 0 0 2px var(--card)',
-        }}>
-          {count}
-        </span>
-      </button>
-
-      {/* Dropdown */}
-      {open && (
-        <div style={{
-          position: 'absolute', top: 'calc(100% + 8px)', right: 0,
-          width: '310px',
-          background: 'var(--card)',
-          border: '1px solid var(--border)',
-          borderRadius: '12px',
-          boxShadow: '0 8px 28px rgba(0,0,0,0.13)',
-          overflow: 'hidden',
-          zIndex: 50,
-        }}>
-          {/* Header */}
-          <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)' }}>
-            <p style={{ fontSize: '13px', fontWeight: 700, color: 'var(--foreground)', marginBottom: '2px' }}>
-              On Hold Reminders
-            </p>
-            <p style={{ fontSize: '12px', color: '#ea580c' }}>
-              {count} ticket{count !== 1 ? 's' : ''} on hold for over 7 days
-            </p>
-          </div>
-
-          {/* Ticket list */}
-          <div style={{
-            maxHeight: scrollable ? '265px' : undefined,
-            overflowY: scrollable ? 'auto' : undefined,
-          }}>
-            {tickets.map((t, i) => (
-              <Link
-                key={t.id}
-                href={`/tickets/${t.id}`}
-                onClick={() => setOpen(false)}
-                style={{
-                  display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                  gap: '12px', padding: '10px 16px', textDecoration: 'none',
-                  borderBottom: i < tickets.length - 1 ? '1px solid var(--border)' : undefined,
-                  transition: 'background 0.1s',
-                }}
-                onMouseEnter={e => (e.currentTarget.style.background = 'var(--muted)')}
-                onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
-              >
-                <div style={{ minWidth: 0 }}>
-                  <p style={{
-                    fontSize: '13px', fontWeight: 600, fontFamily: 'monospace',
-                    color: '#c2410c', marginBottom: isAdmin ? '2px' : 0,
-                  }}>
-                    {t.ticketNumber}
-                  </p>
-                  {isAdmin && (
-                    <p style={{ fontSize: '11px', color: 'var(--muted-foreground)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {t.engineerName}
-                    </p>
-                  )}
-                </div>
-                <span style={{
-                  fontSize: '11px', fontWeight: 600, flexShrink: 0,
-                  color: '#ea580c', background: '#fff7ed',
-                  border: '1px solid #fed7aa', borderRadius: '5px',
-                  padding: '2px 7px', whiteSpace: 'nowrap',
-                }}>
-                  {days(t.onHoldAt)}d
-                </span>
-              </Link>
-            ))}
-          </div>
-
+        <div className="flex flex-col gap-3" style={{ maxHeight: 420, overflowY: 'auto' }}>
+          {count === 0 ? (
+            <EmptyState title="You're all caught up" icon="bell" titleAs="h3">
+              New assignments, help requests and tickets on hold for over 7 days show up here.
+            </EmptyState>
+          ) : (
+            <div className="flex justify-end">
+              <Button variant="ghost" size="sm" iconStart="check" onClick={() => markRead(shown)}>Mark all as read</Button>
+            </div>
+          )}
+          {SECTIONS.map(sec => {
+            const list = byKind(sec.kind)
+            if (list.length === 0) return null
+            return (
+              <section key={sec.kind} className="flex flex-col gap-1">
+                <p className="body-sm" style={{ color: 'var(--ink-muted)', margin: 0 }}>{sec.title}</p>
+                <List density="compact" label={sec.label}>
+                  {list.map(item => (
+                    <ListItem
+                      key={item.id}
+                      title={<span className="font-mono">{item.ticketNumber}</span>}
+                      description={item.text ?? undefined}
+                      meta={item.kind === 'onHold' ? `${daysSince(item.since)} days` : ago(item.since)}
+                      metaMono
+                      onClick={() => openTicket(item)}
+                      actions={
+                        <IconButton icon="check" label={`Mark ${item.ticketNumber} as read`} variant="ghost" size="sm" onClick={() => markRead([item])} />
+                      }
+                    />
+                  ))}
+                </List>
+              </section>
+            )
+          })}
         </div>
+      </Popover>
+      {/* Count: decorative, the button's label already says it. No badge when nothing is unread. */}
+      {count > 0 && (
+        <span className="absolute -top-2 -right-2 pointer-events-none" aria-hidden="true">
+          <Badge variant="accent">{count}</Badge>
+        </span>
       )}
-    </div>
+    </span>
   )
 }
