@@ -140,3 +140,26 @@ export function canWithdrawRequest(
   if (user.role === 'ADMIN') return true
   return !!user.id && (user.id === request.requestedById || user.id === ticket.engineerId)
 }
+
+/**
+ * Only an admin's own request approves itself, and only when nobody else may review it. Anyone else's request waits
+ * (overdue reminders alert the admins).
+ */
+export function selfApproves(route: EscalationRoute, reviewerCount: number, requesterRole: string | null | undefined): boolean {
+  return route === 'REVIEW' && reviewerCount === 0 && requesterRole === 'ADMIN'
+}
+
+/**
+ * Who sees a ticket's L2 request card (the reviewer's note, the evidence): the requester, the owner, the co-engineers,
+ * admins and reviewers. Other engineers only see the pending pill.
+ */
+export function canSeeRequestPanel(
+  viewer: { id?: string | null; role?: string | null },
+  isReviewer: boolean,
+  requestedById: string,
+  ticket: { engineerId: string; coEngineerIds: string[] },
+): boolean {
+  if (viewer.role === 'ADMIN' || isReviewer) return true
+  if (!viewer.id) return false
+  return viewer.id === requestedById || viewer.id === ticket.engineerId || ticket.coEngineerIds.includes(viewer.id)
+}

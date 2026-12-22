@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest'
 import { outcomeAction } from './outcome'
 
 const base = { from: 'IN_PROGRESS', to: 'IN_PROGRESS', archiving: false, wasAtL2Since: false }
-const req = (state: string, o: Partial<{ sampled: boolean; hasReviewerEntry: boolean; hasOutcomeEntry: boolean }> = {}) =>
-  ({ state, sampled: false, hasReviewerEntry: false, hasOutcomeEntry: false, ...o })
+const req = (state: string, o: Partial<{ sampled: boolean; selfApproved: boolean; hasReviewerEntry: boolean; hasOutcomeEntry: boolean }> = {}) =>
+  ({ state, sampled: false, selfApproved: false, hasReviewerEntry: false, hasOutcomeEntry: false, ...o })
 
 describe('outcomeAction', () => {
   it('withdraws a pending request when the ticket is solved', () => {
@@ -41,6 +41,11 @@ describe('outcomeAction', () => {
   })
   it('ignores a withdrawn request', () => {
     expect(outcomeAction({ ...base, to: 'DONE', request: req('WITHDRAWN'), wasAtL2Since: true })).toBeNull()
+  })
+  it('records nothing for a self-approved request: it never counts', () => {
+    const r = req('APPROVED', { selfApproved: true })
+    expect(outcomeAction({ ...base, from: 'ESCALATED_TO_L2', to: 'DONE_BY_L2', request: r })).toBeNull()
+    expect(outcomeAction({ ...base, to: 'DONE', request: r, wasAtL2Since: true })).toBeNull()
   })
   it('ignores outcome and flag branches on an archive-only change', () => {
     const r = req('APPROVED')

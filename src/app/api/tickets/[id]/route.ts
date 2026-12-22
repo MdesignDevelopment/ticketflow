@@ -321,6 +321,10 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
   const ticket = await prisma.ticket.findUnique({ where: { id }, select: { archivedAt: true } })
   if (!ticket) return NextResponse.json({ error: 'Ticket not found' }, { status: 404 })
   if (!ticket.archivedAt) return NextResponse.json({ error: 'Ticket must be archived before permanent deletion.' }, { status: 400 })
+  // Requests and their verdicts feed the credibility score: deleting the ticket would delete them with it.
+  if ((await prisma.escalationRequest.count({ where: { ticketId: id } })) > 0) {
+    return NextResponse.json({ error: "This ticket has L2 requests on record, so it can't be deleted. Keep it archived." }, { status: 409 })
+  }
 
   try {
     await prisma.ticket.delete({ where: { id } })

@@ -15,10 +15,11 @@ import {
   escalationSettingsSnap,
   needsWhatChanged,
   parseRequestBody,
+  selfApproves,
 } from '@/lib/escalation/request'
 import { loadCredibility, loadEvidenceFacts } from '@/lib/escalation/facts.server'
 import { eligibleReviewerIds } from '@/lib/escalation/reviewers.server'
-import { approveRequest, withdrawRequest } from '@/lib/escalation/actions.server'
+import { EscalationConflict, approveRequest, withdrawRequest } from '@/lib/escalation/actions.server'
 
 type Params = { params: Promise<{ id: string }> }
 
@@ -93,7 +94,7 @@ export async function POST(req: NextRequest, { params }: Params) {
   const { route, overrideNote } = choice
 
   const reviewers = route === 'REVIEW' ? await eligibleReviewerIds({ engineerId: ticket.engineerId, coEngineerIds }, user.id) : []
-  const selfApproved = route === 'REVIEW' && reviewers.length === 0
+  const selfApproved = selfApproves(route, reviewers.length, user.role)
   const sampled = route === 'FAST_LANE' && Math.random() < settings.escSampleRatePercent / 100
   const requesterId = user.id
 
@@ -134,6 +135,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     if (err instanceof PendingExists || (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2034')) {
       return NextResponse.json({ error: PENDING_EXISTS }, { status: 409 })
     }
+    if (err instanceof EscalationConflict) return NextResponse.json({ error: err.message }, { status: 409 })
     throw err
   }
 

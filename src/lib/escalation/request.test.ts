@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { DEFAULT_SETTINGS } from '@/lib/dashboard-settings'
 import {
   OVERRIDE_MIN_LENGTH,
+  canSeeRequestPanel,
   canWithdrawRequest,
   chooseRoute,
   escalationSettingsSnap,
@@ -9,6 +10,7 @@ import {
   needsWhatChanged,
   parseRequestBody,
   pickEvidence,
+  selfApproves,
   sharesTopic,
   toScoredRequest,
   topicL1Rates,
@@ -176,5 +178,29 @@ describe('canWithdrawRequest', () => {
   it('anyone else cannot', () => {
     expect(canWithdrawRequest({ id: 'co', role: 'ENGINEER' }, req, ticket)).toBe(false)
     expect(canWithdrawRequest({ role: 'ENGINEER' }, req, ticket)).toBe(false)
+  })
+})
+
+describe('selfApproves', () => {
+  it('only an admin with nobody else to review approves their own request', () => {
+    expect(selfApproves('REVIEW', 0, 'ADMIN')).toBe(true)
+    expect(selfApproves('REVIEW', 0, 'ENGINEER')).toBe(false)
+    expect(selfApproves('REVIEW', 2, 'ADMIN')).toBe(false)
+    expect(selfApproves('FAST_LANE', 0, 'ADMIN')).toBe(false)
+  })
+})
+
+describe('canSeeRequestPanel', () => {
+  const ticket = { engineerId: 'own', coEngineerIds: ['co'] }
+  it('requester, owner, co-engineers, admins and reviewers see the request', () => {
+    expect(canSeeRequestPanel({ id: 'req', role: 'ENGINEER' }, false, 'req', ticket)).toBe(true)
+    expect(canSeeRequestPanel({ id: 'own', role: 'ENGINEER' }, false, 'req', ticket)).toBe(true)
+    expect(canSeeRequestPanel({ id: 'co', role: 'ENGINEER' }, false, 'req', ticket)).toBe(true)
+    expect(canSeeRequestPanel({ id: 'adm', role: 'ADMIN' }, false, 'req', ticket)).toBe(true)
+    expect(canSeeRequestPanel({ id: 'rev', role: 'ENGINEER' }, true, 'req', ticket)).toBe(true)
+  })
+  it('other engineers do not', () => {
+    expect(canSeeRequestPanel({ id: 'x', role: 'ENGINEER' }, false, 'req', ticket)).toBe(false)
+    expect(canSeeRequestPanel({ role: 'ENGINEER' }, false, 'req', ticket)).toBe(false)
   })
 })

@@ -6,9 +6,15 @@ import { outcomeAction } from './outcome'
 
 type Tx = Prisma.TransactionClient
 
+/** A write that lost to another change made at the same moment (the route answers 409). */
+export class EscalationConflict extends Error {}
+
+const TICKET_CHANGED = "The ticket changed: it's solved or archived."
+
 /**
  * Moves the ticket to L2 with the request's reason and marks the request APPROVED. Writes status directly: the
- * request was validated when it was made (Jira link, reason, evidence), so PATCH's checks are not re-run.
+ * request was validated when it was made (Jira link, reason, evidence), so PATCH's checks are not re-run. The ticket
+ * moves only while it is still open at L1 and not archived; otherwise it throws EscalationConflict.
  * History rows match PATCH: one per changed field, written by `actorId`.
  */
 export async function approveRequest(
@@ -21,16 +27,16 @@ export async function approveRequest(
     where: { id: request.ticketId },
     select: { status: true, escalationReason: true },
   })
-  const leavingStatus = ticket.status !== 'ESCALATED_TO_L2'
-  await tx.ticket.update({
-    where: { id: request.ticketId },
+  const { count } = await tx.ticket.updateMany({
+    where: { id: request.ticketId, archivedAt: null, status: { notIn: ['DONE', 'DONE_BY_L2', 'ESCALATED_TO_L2'] } },
     data: {
       status: 'ESCALATED_TO_L2',
       escalationReason: request.reason,
       // Same as PATCH on any status change: on-hold details only belong to ON_HOLD.
-      ...(leavingStatus ? { onHoldAt: null, onHoldReason: null, lastReminderAt: null } : {}),
+      onHoldAt: null, onHoldReason: null, lastReminderAt: null,
     },
   })
+  if (count === 0) throw new EscalationConflict(TICKET_CHANGED)
   const history = [
     { field: 'status', oldValue: ticket.status as string | null, newValue: 'ESCALATED_TO_L2' },
     { field: 'escalationReason', oldValue: ticket.escalationReason as string | null, newValue: request.reason as string },
@@ -66,9 +72,6 @@ async function clearReviewNotifications(tx: Tx, ticketId: string): Promise<void>
     data: { readAt: new Date() },
   })
 }
-
-/** A write that lost to another change made at the same moment (the route answers 409). */
-export class EscalationConflict extends Error {}
 
 /** Adds `userId` as a co-engineer, with the same history row as PATCH and join. False when already owner or on it. */
 async function addCoEngineer(tx: Tx, ticketId: string, userId: string, actorId: string, now: Date): Promise<boolean> {
@@ -137,7 +140,7 @@ export async function applyTicketChangeHooks(
   const request = await tx.escalationRequest.findFirst({
     where: { ticketId },
     orderBy: { createdAt: 'desc' },
-    select: { id: true, state: true, sampled: true, decidedAt: true, verdicts: { select: { source: true } } },
+    select: { id: true, state: true, sampled: true, selfApproved: true, decidedAt: true, verdicts: { select: { source: true } } },
   })
   if (!request) return
   // PATCH writes this change's history row after the transaction, so leaving L2 right now is checked via `from`.
@@ -148,7 +151,7 @@ export async function applyTicketChangeHooks(
     : false
   const action = outcomeAction({
     from, to, archiving, wasAtL2Since,
-    request: { state: request.state, sampled: request.sampled, hasReviewerEntry: request.verdicts.some(e => e.source === 'REVIEWER'),
+    request: { state: request.state, sampled: request.sampled, selfApproved: request.selfApproved, hasReviewerEntry: request.verdicts.some(e => e.source === 'REVIEWER'),
       hasOutcomeEntry: request.verdicts.some(e => e.source === 'OUTCOME') },
   })
   if (action === 'withdraw') {
