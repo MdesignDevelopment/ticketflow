@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
-import { Avatar, AvatarGroup, Badge, Calendar, Combobox, Menu, MultiSelect, Popover, Spinner, useToast } from '@mdesign-solutions/ui'
+import { Avatar, AvatarGroup, Badge, Calendar, Combobox, Menu, Popover, Spinner, useToast } from '@mdesign-solutions/ui'
+import { MultiSelect } from '@/components/ui/MultiSelect'
 import { formatWeekdayDayMonth } from '@/lib/business-days'
 import { CHOOSABLE_STATUS_OPTIONS, TicketStatusPill, URGENCY_OPTIONS, UrgencyPill } from '@/components/ui/TicketPills'
 import StatusDialog from './StatusDialog'

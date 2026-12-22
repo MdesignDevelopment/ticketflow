@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  Alert, BarChart, Button, Dialog, DonutChart, IconButton, LineChart, MultiSelect, Select, TextField, ToggleButtonGroup,
+  Alert, BarChart, Button, Dialog, DonutChart, IconButton, LineChart, Select, TextField, ToggleButtonGroup,
   useToast,
 } from '@mdesign-solutions/ui'
+import { MultiSelect } from '@/components/ui/MultiSelect'
 import {
   CHART_FIELDS, CHART_MEASURES, CHART_MEASURE_INFO, CHART_SPLITS, CHART_SPLIT_LABEL, CHART_TYPE_INFO, SERIES_TYPES,
   TOP_CHOICES, allowedTypes, fitChartConfig, formatChartValue, maxCategories, seriesRequired,
