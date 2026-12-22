@@ -6,13 +6,17 @@ import { Button, Dialog, OverflowMenu, Select, useToast, type MenuEntry } from '
 import NewTicketDialog from '@/components/tickets/NewTicketDialog'
 import type { TicketPrefill } from '@/components/tickets/TicketCreateForm'
 import { copyText, getEmailText, getL2ReplyText, getReminderText } from '@/components/tickets/confirmationEmail'
+import StatusDialog from '../StatusDialog'
 import TicketEditForm, { type TicketEditData } from './TicketEditForm'
+import EscalationRequestDialog, { type RequestL2Data } from './EscalationRequestDialog'
 import type { SituationKind } from './situation'
 
 // ─── Edit dialog, opened from anywhere on the page ───────────────────────────────────────────────
 
 const OpenEdit = createContext<(() => void) | null>(null)
 const OpenAssign = createContext<(() => void) | null>(null)
+/** Opens the status dialog on On hold · Waiting L2 (from the Request L2 dialog). */
+const OpenHold = createContext<(() => void) | null>(null)
 
 /** What the "Assign an engineer" dialog needs. Null when the viewer can't assign (not an admin or the owner). */
 export interface AssignData {
@@ -24,15 +28,28 @@ export interface AssignData {
   candidates: { id: string; name: string; open: number }[]
 }
 
-/** Holds the "Edit ticket" and "Assign an engineer" dialogs so any button on the page can open them. */
+/** Holds the "Edit ticket", "Assign an engineer" and on-hold status dialogs so any button on the page can open them. */
 export function TicketEditProvider({ edit, assign, children }: { edit: TicketEditData | null; assign: AssignData | null; children: ReactNode }) {
-  const [open, setOpen] = useState<null | 'edit' | 'assign'>(null)
+  const [open, setOpen] = useState<null | 'edit' | 'assign' | 'hold'>(null)
   return (
     <OpenEdit.Provider value={edit ? () => setOpen('edit') : null}>
       <OpenAssign.Provider value={assign ? () => setOpen('assign') : null}>
-        {children}
-        {edit && open === 'edit' && <TicketEditForm {...edit} onClose={() => setOpen(null)} />}
-        {assign && open === 'assign' && <AssignEngineerDialog {...assign} onClose={() => setOpen(null)} />}
+        <OpenHold.Provider value={edit ? () => setOpen('hold') : null}>
+          {children}
+          {edit && open === 'edit' && <TicketEditForm {...edit} onClose={() => setOpen(null)} />}
+          {assign && open === 'assign' && <AssignEngineerDialog {...assign} onClose={() => setOpen(null)} />}
+          {edit && (
+            <StatusDialog
+              ticket={edit.ticket}
+              issueTopics={edit.issueTopics}
+              reopenUntil={edit.reopenUntil}
+              open={open === 'hold'}
+              initialStatus="ON_HOLD"
+              initialOnHoldReason="WAITING_L2"
+              onClose={() => setOpen(null)}
+            />
+          )}
+        </OpenHold.Provider>
       </OpenAssign.Provider>
     </OpenEdit.Provider>
   )
@@ -190,6 +207,8 @@ export interface HeaderActionsProps {
   canWithdraw: boolean
   /** The owner's name. */
   owner: string
+  /** Owner or co-engineer of an open ticket with no pending L2 request: may request L2. */
+  requestL2: RequestL2Data | null
 }
 
 type Busy = null | 'confirm' | 'remind' | 'reopen' | 'help' | 'withdraw'
@@ -202,8 +221,9 @@ export function TicketHeaderActions(p: HeaderActionsProps) {
   const router = useRouter()
   const { toast } = useToast()
   const openEdit = useContext(OpenEdit)
+  const openHold = useContext(OpenHold)
   const [busy, setBusy] = useState<Busy>(null)
-  const [dialog, setDialog] = useState<null | 'archive' | 'reopen' | 'followUp' | 'withdraw'>(null)
+  const [dialog, setDialog] = useState<null | 'archive' | 'reopen' | 'followUp' | 'withdraw' | 'requestL2'>(null)
   const [archiving, setArchiving] = useState(false)
 
   const open = !['solved', 'closed'].includes(p.kind)
@@ -352,6 +372,9 @@ export function TicketHeaderActions(p: HeaderActionsProps) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <OverflowMenu kind="meatball" variant="secondary" size="md" label={`More actions for ${p.ticketNumber}`} placement="bottom-end" items={menu} />
+      {p.requestL2 && (
+        <Button variant="secondary" iconStart="arrow-up-right" onClick={() => setDialog('requestL2')}>Request L2</Button>
+      )}
       {showEdit && (
         <Button variant={primary ? 'secondary' : 'primary'} iconStart="pencil" onClick={() => openEdit?.()}>Edit</Button>
       )}
@@ -404,6 +427,15 @@ export function TicketHeaderActions(p: HeaderActionsProps) {
           </>
         }
       />
+
+      {p.requestL2 && (
+        <EscalationRequestDialog
+          data={p.requestL2}
+          open={dialog === 'requestL2'}
+          onClose={() => setDialog(null)}
+          onHold={openHold}
+        />
+      )}
 
       <NewTicketDialog
         open={dialog === 'followUp'}

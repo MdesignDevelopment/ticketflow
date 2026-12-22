@@ -6,6 +6,9 @@ import { auth } from '@/lib/auth'
 import LinkButton from '@/components/ui/LinkButton'
 import { urgencyLabel } from '@/components/ui/TicketPills'
 import { escalationReasonLabel } from '@/lib/escalation-reasons'
+import { canWithdrawRequest, sharesTopic } from '@/lib/escalation/request'
+import { contestError } from '@/lib/escalation/decision'
+import { splitTopics } from '@/lib/ticket-topics'
 import { reopenUntilIso } from '@/lib/reopen-window'
 import { getDashboardSettings } from '@/lib/dashboard-settings.server'
 import { jiraUrl } from '@/lib/jira-link'
@@ -18,6 +21,9 @@ import { TicketEditProvider, TicketHeaderActions, AssignEngineerButton, JoinTick
 import { CopyValue, TicketBreadcrumbs } from './TicketBits'
 import MarkNotificationsRead from './MarkNotificationsRead'
 import { DayStrip, L2Scale, StripFooter } from './DayStrip'
+import EscalationRequestPanel, { type EscalationPanelData } from './EscalationRequestPanel'
+import type { RequestL2Data } from './EscalationRequestDialog'
+import { requestPill } from './escalation-view'
 import { dayText, ticketSituation, type Pill, type Situation } from './situation'
 
 /** CATEGORY_1 → "Category 1", MARLIN_ISSUE → "Marlin issue". */
@@ -128,7 +134,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
   const now = new Date()
 
   const settings = await getDashboardSettings()
-  const [ticket, documentations, engineers, popZones, issueTopics, solutionTopics, partners] = await Promise.all([
+  const [ticket, documentations, engineers, popZones, issueTopics, solutionTopics, partners, latestRequest] = await Promise.all([
     prisma.ticket.findUnique({
       where: { id },
       include: {
@@ -150,6 +156,20 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
     canEdit ? prisma.issueTopic.findMany({ orderBy: { name: 'asc' }, select: { name: true } }) : [],
     canEdit ? prisma.solutionTopic.findMany({ orderBy: { name: 'asc' }, select: { name: true } }) : [],
     canEdit ? prisma.partner.findMany({ orderBy: { name: 'asc' }, select: { name: true } }) : [],
+    // The latest L2 request, as the engineer sees it: no score, route or verdict is loaded.
+    canEdit ? prisma.escalationRequest.findFirst({
+      where: { ticketId: id },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true, state: true, reason: true, createdAt: true, requestedById: true, autoWithdrawn: true,
+        decidedById: true, decidedAt: true, decisionNote: true, contestedAt: true,
+        requestedBy: { select: { name: true } },
+        decidedBy: { select: { name: true } },
+        assignedTo: { select: { name: true } },
+        solution: { select: { id: true, title: true } },
+        _count: { select: { verdicts: { where: { source: 'REVIEWER' } } } },
+      },
+    }) : null,
   ])
   if (!ticket) notFound()
   const unreadNotifications = viewer.id
@@ -266,6 +286,40 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
       }
     : null
 
+  // Request L2: the owner or a co-engineer, on an open ticket that is not at L2 and has no request waiting.
+  const worksOnIt = !!viewer.id && (viewer.id === ticket.engineerId || coEngineerIds.includes(viewer.id))
+  const requestPending = latestRequest?.state === 'PENDING'
+  const mayRequestL2 = canEdit && worksOnIt && !ticket.archivedAt && !isSolvedStatus(ticket.status) && !isAtL2 && !requestPending
+  const requestL2: RequestL2Data | null = mayRequestL2
+    ? {
+        ticketId: ticket.id,
+        ticketNumber: ticket.ticketNumber,
+        sentBack: latestRequest?.state === 'SENT_BACK',
+        solution: await topicSolution(ticket.id, ticket.issueTopic),
+      }
+    : null
+  const escalationPanel: EscalationPanelData | null = latestRequest
+    ? {
+        requestId: latestRequest.id,
+        ticketId: ticket.id,
+        state: latestRequest.state,
+        autoWithdrawn: latestRequest.autoWithdrawn,
+        reasonLabel: escalationReasonLabel(latestRequest.reason),
+        requesterName: latestRequest.requestedBy.name,
+        requestedOn: formatWeekdayDayMonth(latestRequest.createdAt),
+        deciderName: latestRequest.decidedBy?.name ?? null,
+        assigneeName: latestRequest.assignedTo?.name ?? null,
+        decidedOn: latestRequest.decidedAt ? formatWeekdayDayMonth(latestRequest.decidedAt) : null,
+        decisionNote: latestRequest.decidedById ? latestRequest.decisionNote : null,
+        solution: latestRequest.solution,
+        contestedOn: latestRequest.contestedAt ? formatWeekdayDayMonth(latestRequest.contestedAt) : null,
+        canWithdraw: requestPending && canWithdrawRequest(viewer, latestRequest, ticket),
+        // The requester contests a reviewer's decision once, within the contest window.
+        canContest: viewer.id === latestRequest.requestedById && !!latestRequest.decidedById
+          && contestError({ ...latestRequest, hasReviewerVerdict: latestRequest._count.verdicts > 0 }, now, settings.escContestDays) === null,
+      }
+    : null
+
   const missingReason = isAtL2 && !ticket.escalationReason
   const missingJira = isAtL2 && !jira
 
@@ -279,6 +333,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
             <span className="font-mono body-ui" style={muted}>{ticket.ticketNumber}</span>
             <SituationPill pill={s.pill} />
             {s.subPill && <SituationPill pill={s.subPill} />}
+            {escalationPanel && requestPending && <SituationPill pill={requestPill(escalationPanel)} />}
             <Priority urgency={ticket.urgency} />
           </div>
           <div className="flex flex-wrap items-end justify-between gap-4">
@@ -297,6 +352,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
               canWithdraw={mayWithdraw}
               owner={ticket.engineer.name}
               helpRequested={!!ticket.helpRequestedAt}
+              requestL2={requestL2}
               followUp={{
                 designPartner: ticket.designPartner,
                 subcontractor: ticket.subcontractor,
@@ -312,6 +368,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
 
         <div className="tf-ticket">
           <div className="tf-ticket__col">
+            {escalationPanel && <EscalationRequestPanel data={escalationPanel} />}
             {s.kind === 'closed' && (
               <Alert tone="neutral" title={s.closedDay ? `Closed on ${dayText(s.closedDay)}. This ticket is read-only.` : 'This ticket is closed and read-only.'}>
                 {canEdit ? 'Something came back? Open a follow-up ticket: it starts with this ticket’s partner, place and topic.' : null}
@@ -471,6 +528,18 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
       </div>
     </TicketEditProvider>
   )
+}
+
+/** A Solution linked to another ticket that shares a topic with this one (as the evidence score looks for it). */
+async function topicSolution(ticketId: string, issueTopic: string | null): Promise<{ id: string; title: string } | null> {
+  const topics = splitTopics(issueTopic)
+  if (topics.length === 0) return null
+  const rows = await prisma.ticket.findMany({
+    where: { id: { not: ticketId }, solutionId: { not: null }, OR: topics.map(t => ({ issueTopic: { contains: t } })) },
+    select: { issueTopic: true, solution: { select: { id: true, title: true } } },
+    orderBy: { updatedAt: 'desc' },
+  })
+  return rows.find(r => r.solution && sharesTopic(topics, r.issueTopic))?.solution ?? null
 }
 
 /** Situations where the ticket is still being worked or waited on, so a help request still applies. */

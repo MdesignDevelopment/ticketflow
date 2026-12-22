@@ -34,6 +34,8 @@ interface Props {
   open: boolean
   /** The status picked in the table; the dialog opens with it selected. */
   initialStatus: string
+  /** Preselects the on-hold reason (the ticket page's "Put on hold · Waiting L2"). */
+  initialOnHoldReason?: string
   onClose: () => void
   /** ISO end of the reopen window when the ticket can be reopened now, else null. */
   reopenUntil: string | null
@@ -54,7 +56,7 @@ function toYmd(d: Date | null): string {
 
 const todayYmd = () => new Date().toISOString().split('T')[0]
 
-export default function StatusDialog({ ticket, issueTopics, open, initialStatus, onClose, reopenUntil }: Props) {
+export default function StatusDialog({ ticket, issueTopics, open, initialStatus, initialOnHoldReason, onClose, reopenUntil }: Props) {
   const router = useRouter()
   const { toast } = useToast()
   const [status, setStatus] = useState(initialStatus)
@@ -83,7 +85,7 @@ export default function StatusDialog({ ticket, issueTopics, open, initialStatus,
       setActualEnd(!end && (openSig === 'DONE' || openSig === 'DONE_BY_L2') ? todayYmd() : end)
       setDocStatus(ticket.documentationStatus)
       setDescription(ticket.description ?? '')
-      setOnHoldReason(ticket.onHoldReason ?? '')
+      setOnHoldReason(initialOnHoldReason ?? ticket.onHoldReason ?? '')
       setEscalationReason(ticket.escalationReason ?? '')
       setError(null)
     }
