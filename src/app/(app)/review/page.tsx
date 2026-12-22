@@ -8,10 +8,10 @@ import { businessHoursBetween } from '@/lib/business-hours'
 import { formatWeekdayDayMonth } from '@/lib/business-days'
 import { escalationReasonLabel } from '@/lib/escalation-reasons'
 import { isOverdue } from '@/lib/escalation/routing'
-import { adminVerdictError } from '@/lib/escalation/decision'
+import { adminVerdictError, settleError } from '@/lib/escalation/decision'
 import { reviewerOf } from '@/lib/escalation/reviewers.server'
 import { ROUTE_LABEL, canDecide, formatBusinessHours, sortQueue } from '@/lib/escalation/review-view'
-import { PendingTable, VerdictTable, type PendingRow, type VerdictRow } from './ReviewTables'
+import { ContestTable, PendingTable, VerdictTable, type ContestRow, type PendingRow, type VerdictRow } from './ReviewTables'
 
 const people = { select: { engineerId: true, coEngineers: { select: { id: true } } } } as const
 const ticketPeople = (t: { engineerId: string; coEngineers: { id: string }[] }) => ({
@@ -26,7 +26,7 @@ export default async function ReviewPage() {
   if (!reviewer) redirect('/dashboard')
 
   const settings = await getDashboardSettings()
-  const [pending, needsVerdict] = await Promise.all([
+  const [pending, needsVerdict, contests] = await Promise.all([
     prisma.escalationRequest.findMany({
       where: { state: 'PENDING', ticket: { archivedAt: null } },
       select: {
@@ -40,6 +40,8 @@ export default async function ReviewPage() {
       ? prisma.escalationRequest.findMany({
           where: {
             state: 'APPROVED',
+            // A self-approved request never counts, so it needs no verdict.
+            selfApproved: false,
             OR: [{ sampled: true }, { needsAdminVerdict: true }],
             verdicts: { none: { source: 'REVIEWER' } },
           },
@@ -49,6 +51,19 @@ export default async function ReviewPage() {
             ticket: { select: { ticketNumber: true, ...people.select } },
           },
           orderBy: { createdAt: 'asc' },
+        })
+      : [],
+    // Contested decisions waiting for another admin to settle them.
+    reviewer.isAdmin
+      ? prisma.escalationRequest.findMany({
+          where: { contestedAt: { not: null }, contestResolvedAt: null },
+          select: {
+            id: true, reason: true, contestedAt: true, contestResolvedAt: true, requestedById: true, decidedById: true,
+            requestedBy: { select: { name: true } },
+            ticket: { select: { ticketNumber: true, ...people.select } },
+            verdicts: { where: { source: 'REVIEWER' }, orderBy: { createdAt: 'desc' }, take: 1, select: { byId: true } },
+          },
+          orderBy: { contestedAt: 'asc' },
         })
       : [],
   ])
@@ -77,6 +92,17 @@ export default async function ReviewPage() {
     canDecide: adminVerdictError({ id: reviewer.id, role: 'ADMIN' }, r.requestedById, ticketPeople(r.ticket)) === null,
   }))
 
+  const contestRows: ContestRow[] = contests.map(r => ({
+    id: r.id,
+    ticketNumber: r.ticket.ticketNumber,
+    requesterName: r.requestedBy.name,
+    reasonLabel: escalationReasonLabel(r.reason),
+    contestedOn: formatWeekdayDayMonth(r.contestedAt!),
+    canDecide: settleError(
+      { ...r, reviewedById: r.verdicts[0]?.byId ?? null }, { id: reviewer.id, role: 'ADMIN' }, ticketPeople(r.ticket),
+    ) === null,
+  }))
+
   return (
     <div className="tf-page">
       <PageHeader
@@ -93,6 +119,16 @@ export default async function ReviewPage() {
               Approved requests nobody reviewed: say whether each escalation was justified.
             </p>
             <VerdictTable rows={verdictRows} />
+          </div>
+        </Card>
+      )}
+      {reviewer.isAdmin && (
+        <Card title="Open contests" titleAs="h2">
+          <div className="flex flex-col gap-3">
+            <p className="body-sm" style={{ color: 'var(--ink-muted)', margin: 0 }}>
+              Engineers who disagree with a decision: read why, then settle it with a verdict.
+            </p>
+            <ContestTable rows={contestRows} />
           </div>
         </Card>
       )}

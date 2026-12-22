@@ -8,11 +8,14 @@ import { DECISION_NOTE_MIN } from '@/lib/escalation/decision'
 import { ALLOWED_VERDICTS, type Action } from '@/lib/escalation/routing'
 import { ACTIONS, verdictOptions } from '@/lib/escalation/review-view'
 
-/** decide: a reviewer decides a pending request. verdict: an admin gives the verdict on an approved request nobody reviewed. */
+/**
+ * decide: a reviewer decides a pending request. verdict: an admin gives the verdict on an approved request nobody
+ * reviewed. settle: an admin settles a contest with a new verdict.
+ */
 export interface DecisionFormProps {
   requestId: string
   ticketNumber: string
-  mode: 'decide' | 'verdict'
+  mode: 'decide' | 'verdict' | 'settle'
   /** For "Assign an engineer": active engineers not on the ticket, with the open tickets they own. */
   candidates: { id: string; name: string; open: number }[]
   /** For "Take it over" and "Send back": an optional Library solution. */
@@ -34,6 +37,7 @@ export default function DecisionForm({ requestId, ticketNumber, mode, candidates
   const [busy, setBusy] = useState(false)
 
   const deciding = mode === 'decide'
+  const settling = mode === 'settle'
   const verdicts = verdictOptions(deciding ? action : null)
   const errors = checked
     ? {
@@ -43,7 +47,7 @@ export default function DecisionForm({ requestId, ticketNumber, mode, candidates
         assignee: action === 'ASSIGN' && !assigneeId ? 'Choose an engineer to assign.' : undefined,
       }
     : {}
-  const submitLabel = deciding ? ACTIONS.find(a => a.value === action)?.submit ?? 'Decide' : 'Save verdict'
+  const submitLabel = deciding ? ACTIONS.find(a => a.value === action)?.submit ?? 'Decide' : settling ? 'Settle contest' : 'Save verdict'
 
   function chooseAction(v: string) {
     if (!isAction(v)) return
@@ -68,8 +72,8 @@ export default function DecisionForm({ requestId, ticketNumber, mode, candidates
             ...((action === 'SOLVE' || action === 'SEND_BACK') && solutionId ? { solutionId } : {}),
           }
         : { verdict, note: note.trim() }
-      const res = await fetch(`/api/escalation-requests/${requestId}/${deciding ? 'decision' : 'verdict'}`, {
-        method: 'POST',
+      const res = await fetch(`/api/escalation-requests/${requestId}/${deciding ? 'decision' : settling ? 'contest' : 'verdict'}`, {
+        method: settling ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       })
@@ -80,7 +84,8 @@ export default function DecisionForm({ requestId, ticketNumber, mode, candidates
       }
       toast({
         tone: 'success',
-        title: deciding ? `${ticketNumber}: ${ACTIONS.find(a => a.value === action)!.done}` : `Verdict saved for ${ticketNumber}`,
+        title: deciding ? `${ticketNumber}: ${ACTIONS.find(a => a.value === action)!.done}`
+          : settling ? `Contest settled for ${ticketNumber}` : `Verdict saved for ${ticketNumber}`,
         message: deciding ? 'The engineer gets your note.' : undefined,
       })
       router.push('/review')
@@ -93,7 +98,7 @@ export default function DecisionForm({ requestId, ticketNumber, mode, candidates
   }
 
   return (
-    <Card title={deciding ? 'Your decision' : 'Your verdict'} titleAs="h2">
+    <Card title={deciding ? 'Your decision' : settling ? 'Settle the contest' : 'Your verdict'} titleAs="h2">
       <div className="flex flex-col gap-4">
         {deciding && (
           <RadioGroup
@@ -133,7 +138,8 @@ export default function DecisionForm({ requestId, ticketNumber, mode, candidates
           onChange={e => setVerdict(e.target.value)}
           options={verdicts}
           disabled={deciding && !action}
-          hint={deciding ? 'Was the request justified? The engineer does not see this word.' : 'Was the escalation justified?'}
+          hint={deciding ? 'Was the request justified? The engineer does not see this word.'
+            : settling ? 'The verdict that counts from now on. The engineer does not see this word.' : 'Was the escalation justified?'}
           error={errors.verdict}
           required
         />

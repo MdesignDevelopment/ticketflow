@@ -35,12 +35,17 @@ export function parseDecisionBody(body: unknown): ParsedDecision {
   return { ok: true, action: b.action, verdict: b.verdict, note, assigneeId, solutionId }
 }
 
-/** ASSIGN adds an active engineer who is not the owner and not already a co-engineer (as "Assign an engineer" does). */
+/**
+ * ASSIGN adds an active engineer who is not the owner and not already a co-engineer (as "Assign an engineer" does),
+ * and not the reviewer deciding: they use "Take it over" for that.
+ */
 export function assigneeError(
   assignee: { id: string; active: boolean; role: string } | null,
   ticket: { engineerId: string; coEngineerIds: string[] },
+  actorId?: string,
 ): string | null {
   if (!assignee || !assignee.active || assignee.role !== 'ENGINEER') return 'Choose an active engineer to assign.'
+  if (actorId && assignee.id === actorId) return "Use 'Take it over' to work on it yourself."
   if (assignee.id === ticket.engineerId) return 'This engineer owns the ticket.'
   if (ticket.coEngineerIds.includes(assignee.id)) return 'This engineer already works on the ticket.'
   return null
@@ -81,16 +86,32 @@ export function parseContestBody(body: unknown): Fail | { ok: true; note: string
 
 const DECIDED_STATES = ['APPROVED', 'ASSIGNED', 'SOLVED_BY_REVIEWER', 'SENT_BACK']
 
-/** The requester contests a reviewed decision once, within the contest window. */
+/**
+ * The requester contests a reviewed decision once, within the contest window. `reviewedAt` is when the latest REVIEWER
+ * verdict was given (a reviewer's decision or an admin verdict): the window starts there, else at the decision.
+ */
 export function contestError(
-  r: { state: string; decidedAt: Date | null; contestedAt: Date | null; hasReviewerVerdict: boolean },
+  r: { state: string; decidedAt: Date | null; contestedAt: Date | null; reviewedAt: Date | null },
   now: Date,
   contestDays: number,
 ): string | null {
-  if (!DECIDED_STATES.includes(r.state) || !r.decidedAt || !r.hasReviewerVerdict) return 'There is no decision to contest.'
+  const start = r.reviewedAt ?? r.decidedAt
+  if (!DECIDED_STATES.includes(r.state) || !r.reviewedAt || !start) return 'There is no decision to contest.'
   if (r.contestedAt) return 'This decision was already contested.'
-  if (!canContest(r.decidedAt, now, contestDays, false)) return 'The time to contest this decision has passed.'
+  if (!canContest(start, now, contestDays, false)) return 'The time to contest this decision has passed.'
   return null
+}
+
+/**
+ * The request a viewer may contest on a ticket: their most recent request with a reviewer verdict, when it can still
+ * be contested, even if a newer request was made since. `requests` is newest first.
+ */
+export function contestableRequest<
+  T extends { requestedById: string; state: string; decidedAt: Date | null; contestedAt: Date | null; reviewedAt: Date | null },
+>(requests: readonly T[], viewerId: string | null | undefined, now: Date, contestDays: number): T | null {
+  if (!viewerId) return null
+  const latest = requests.find(r => r.requestedById === viewerId && r.reviewedAt)
+  return latest && contestError(latest, now, contestDays) === null ? latest : null
 }
 
 type TicketPeople = { engineerId: string; coEngineerIds: string[] }
@@ -109,26 +130,37 @@ export function adminVerdictError(
   return null
 }
 
-/** Another admin (not the decider, the requester, the owner or a co-engineer) settles an open contest. */
+/**
+ * Another admin (not the decider, the author of the reviewer verdict, the requester, the owner or a co-engineer)
+ * settles an open contest. `reviewedById` is who gave the latest REVIEWER verdict.
+ */
 export function settleError(
-  r: { requestedById: string; decidedById: string | null; contestedAt: Date | null; contestResolvedAt: Date | null },
+  r: {
+    requestedById: string; decidedById: string | null; reviewedById: string | null
+    contestedAt: Date | null; contestResolvedAt: Date | null
+  },
   user: { id?: string | null; role?: string | null },
   ticket: TicketPeople,
 ): { status: 403 | 409; error: string } | null {
   if (user.role !== 'ADMIN' || !user.id) return { status: 403, error: 'Only an admin can settle a contest.' }
-  if (user.id === r.decidedById) return { status: 403, error: 'Another admin must settle a contest on your decision.' }
+  if (user.id === r.decidedById || user.id === r.reviewedById) {
+    return { status: 403, error: 'Another admin must settle a contest on your decision.' }
+  }
   if (user.id === r.requestedById) return { status: 403, error: 'You cannot settle a contest on your own request.' }
   if (worksOn(user.id, ticket)) return { status: 403, error: 'You work on this ticket, so another admin must settle it.' }
   if (!r.contestedAt || r.contestResolvedAt) return { status: 409, error: 'There is no open contest.' }
   return null
 }
 
-/** Who hears about a contest: admins who could settle it (not the decider, the requester, the owner or a co-engineer). */
+/**
+ * Who hears about a contest: admins who could settle it (not the deciders, meaning the decider and the author of the
+ * reviewer verdict, nor the requester, the owner or a co-engineer).
+ */
 export function contestRecipients(
   adminIds: string[],
-  decidedById: string | null,
+  deciders: Array<string | null>,
   requesterId: string,
   ticket: TicketPeople,
 ): string[] {
-  return [...new Set(adminIds)].filter(id => id !== decidedById && id !== requesterId && !worksOn(id, ticket))
+  return [...new Set(adminIds)].filter(id => !deciders.includes(id) && id !== requesterId && !worksOn(id, ticket))
 }

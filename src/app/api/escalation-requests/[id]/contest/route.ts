@@ -19,7 +19,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     select: {
       ticketId: true, requestedById: true, decidedById: true, state: true, decidedAt: true, contestedAt: true,
       ticket: { select: { engineerId: true, coEngineers: { select: { id: true } } } },
-      _count: { select: { verdicts: { where: { source: 'REVIEWER' } } } },
+      verdicts: { where: { source: 'REVIEWER' }, orderBy: { createdAt: 'desc' }, take: 1, select: { byId: true, createdAt: true } },
     },
   })
   if (!request) return NextResponse.json({ error: 'Not found' }, { status: 404 })
@@ -32,7 +32,8 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   const now = new Date()
   const { escContestDays } = await getDashboardSettings()
-  const error = contestError({ ...request, hasReviewerVerdict: request._count.verdicts > 0 }, now, escContestDays)
+  const reviewed = request.verdicts[0] ?? null
+  const error = contestError({ ...request, reviewedAt: reviewed?.createdAt ?? null }, now, escContestDays)
   if (error) return NextResponse.json({ error }, { status: 409 })
 
   // Contest once: only the first of two simultaneous contests sets contestedAt.
@@ -45,7 +46,7 @@ export async function POST(req: NextRequest, { params }: Params) {
   const admins = await prisma.user.findMany({ where: { role: 'ADMIN', active: true }, select: { id: true } })
   await notifyEscalation(
     'ESCALATION_DECIDED', request.ticketId, user.id,
-    contestRecipients(admins.map(a => a.id), request.decidedById, request.requestedById, {
+    contestRecipients(admins.map(a => a.id), [request.decidedById, reviewed?.byId ?? null], request.requestedById, {
       engineerId: request.ticket.engineerId,
       coEngineerIds: request.ticket.coEngineers.map(c => c.id),
     }),
@@ -53,7 +54,10 @@ export async function POST(req: NextRequest, { params }: Params) {
   return NextResponse.json({ id, contestedAt: now.toISOString() })
 }
 
-/** An admin other than the decider settles an open contest with a new verdict. The old verdict entry stays. */
+/**
+ * An admin other than the decider (or the verdict's author) settles an open contest with a new verdict. The old
+ * verdict entry stays. The admins' contest notifications are read, and the requester hears it was reviewed.
+ */
 export async function PUT(req: NextRequest, { params }: Params) {
   const session = await auth()
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -63,12 +67,13 @@ export async function PUT(req: NextRequest, { params }: Params) {
   const request = await prisma.escalationRequest.findUnique({
     where: { id },
     select: {
-      requestedById: true, decidedById: true, contestedAt: true, contestResolvedAt: true,
+      ticketId: true, requestedById: true, decidedById: true, contestedAt: true, contestResolvedAt: true,
       ticket: { select: { engineerId: true, coEngineers: { select: { id: true } } } },
+      verdicts: { where: { source: 'REVIEWER' }, orderBy: { createdAt: 'desc' }, take: 1, select: { byId: true } },
     },
   })
   if (!request) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  const refused = settleError(request, user, {
+  const refused = settleError({ ...request, reviewedById: request.verdicts[0]?.byId ?? null }, user, {
     engineerId: request.ticket.engineerId,
     coEngineerIds: request.ticket.coEngineers.map(c => c.id),
   })
@@ -89,8 +94,19 @@ export async function PUT(req: NextRequest, { params }: Params) {
     await tx.escalationVerdictEntry.create({
       data: { requestId: id, verdict: parsed.verdict, source: 'CONTEST', weight: 1, byId: actorId, note: parsed.note, createdAt: now },
     })
+    // The contest is settled for every admin: their "contests an L2 decision" items leave the bell.
+    await tx.notification.updateMany({
+      where: {
+        ticketId: request.ticketId, type: 'ESCALATION_DECIDED', readAt: null,
+        actorId: request.requestedById, userId: { not: request.requestedById },
+      },
+      data: { readAt: now },
+    })
     return true
   })
   if (!settled) return NextResponse.json({ error: 'There is no open contest.' }, { status: 409 })
+  // The bell says the contest was reviewed, never the verdict.
+  await notifyEscalation('ESCALATION_DECIDED', request.ticketId, actorId, [request.requestedById])
+    .catch(err => console.error('Escalation notifications failed', err))
   return NextResponse.json({ id, verdict: parsed.verdict })
 }

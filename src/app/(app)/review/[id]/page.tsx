@@ -12,10 +12,10 @@ import { businessHoursBetween } from '@/lib/business-hours'
 import { formatWeekdayDayMonth } from '@/lib/business-days'
 import { OPEN_STATUSES } from '@/lib/dashboard-rules'
 import { escalationReasonLabel, isEscalationReason } from '@/lib/escalation-reasons'
-import { adminVerdictError, verdictError } from '@/lib/escalation/decision'
+import { adminVerdictError, settleError, verdictError } from '@/lib/escalation/decision'
 import { l1SinceOf } from '@/lib/escalation/request'
 import { eligibleReviewerIds, reviewerOf } from '@/lib/escalation/reviewers.server'
-import { EVIDENCE_PART_LABEL, ROUTE_LABEL, evidenceLines, formatBusinessHours } from '@/lib/escalation/review-view'
+import { EVIDENCE_PART_LABEL, ROUTE_LABEL, VERDICT_LABEL, evidenceLines, formatBusinessHours } from '@/lib/escalation/review-view'
 import type { EvidencePart } from '@/lib/escalation/evidence'
 import { requestPill } from '@/app/(app)/tickets/[id]/escalation-view'
 import MarkNotificationsRead from '@/app/(app)/tickets/[id]/MarkNotificationsRead'
@@ -52,11 +52,16 @@ export default async function ReviewRequestPage({ params }: { params: Promise<{ 
       id: true, ticketId: true, createdAt: true, reason: true, evidence: true, evidenceScore: true, evidenceParts: true,
       suggestedRoute: true, late: true, state: true, autoWithdrawn: true, requestedById: true, sampled: true,
       needsAdminVerdict: true, decidedAt: true, decisionNote: true, whatChanged: true, overrideNote: true,
+      decidedById: true, contestedAt: true, contestNote: true, contestResolvedAt: true,
       requestedBy: { select: { name: true } },
       decidedBy: { select: { name: true } },
       assignedTo: { select: { name: true } },
       solution: { select: { title: true } },
       _count: { select: { verdicts: { where: { source: 'REVIEWER' } } } },
+      verdicts: {
+        where: { source: 'REVIEWER' }, orderBy: { createdAt: 'desc' }, take: 1,
+        select: { verdict: true, note: true, createdAt: true, byId: true, by: { select: { name: true } } },
+      },
       ticket: {
         select: {
           id: true, ticketNumber: true, status: true, urgency: true, subcontractor: true, designPartner: true,
@@ -75,12 +80,22 @@ export default async function ReviewRequestPage({ params }: { params: Promise<{ 
   const people = { engineerId: t.engineerId, coEngineerIds: t.coEngineers.map(c => c.id) }
   const settings = await getDashboardSettings()
 
-  let mode: 'decide' | 'verdict' | 'blocked' | 'done' = 'done'
+  // The verdict a contest disputes: admins only (engineers never see verdict wording).
+  const reviewed = request.verdicts[0] ?? null
+  let mode: 'decide' | 'verdict' | 'settle' | 'blocked' | 'done' = 'done'
+  let blockedReason: string | null = null
   if (request.state === 'PENDING') {
     mode = (await eligibleReviewerIds(people, request.requestedById)).includes(reviewer.id) ? 'decide' : 'blocked'
+    if (mode === 'blocked') blockedReason = 'You work on this ticket, so another reviewer decides it.'
+  } else if (reviewer.isAdmin && request.contestedAt && !request.contestResolvedAt) {
+    const refused = settleError({ ...request, reviewedById: reviewed?.byId ?? null }, { id: reviewer.id, role: 'ADMIN' }, people)
+    mode = refused ? 'blocked' : 'settle'
+    blockedReason = refused?.error ?? null
   } else if (reviewer.isAdmin && !verdictError({ ...request, hasReviewerVerdict: request._count.verdicts > 0 })) {
     mode = adminVerdictError({ id: reviewer.id, role: 'ADMIN' }, request.requestedById, people) ? 'blocked' : 'verdict'
+    if (mode === 'blocked') blockedReason = 'You work on this ticket, so another admin gives the verdict.'
   }
+  const contestOpen = reviewer.isAdmin && !!request.contestedAt && !request.contestResolvedAt
 
   const [history, engineers, openByOwner, solutions, lookedAt, unread] = await Promise.all([
     prisma.escalationRequest.findMany({
@@ -109,9 +124,12 @@ export default async function ReviewRequestPage({ params }: { params: Promise<{ 
         ? prisma.solution.findUnique({ where: { id: e.solutionLookedAt }, select: { title: true } })
         : null
     })(),
-    // Opening the request reads the bell's "requests L2" notification for this ticket.
+    // Opening the request reads the bell's "requests L2" (or, for a contest, "contests an L2 decision") notification.
     prisma.notification.findMany({
-      where: { userId: reviewer.id, ticketId: t.id, type: 'ESCALATION_REQUESTED', readAt: null },
+      where: {
+        userId: reviewer.id, ticketId: t.id, readAt: null,
+        ...(contestOpen ? { type: 'ESCALATION_DECIDED', actorId: request.requestedById } : { type: 'ESCALATION_REQUESTED' }),
+      },
       select: { id: true },
     }),
   ])
@@ -215,7 +233,31 @@ export default async function ReviewRequestPage({ params }: { params: Promise<{ 
         </div>
 
         <div className="flex flex-col gap-6 min-w-0">
-          {mode === 'decide' || mode === 'verdict' ? (
+          {contestOpen && (
+            <Card title="Contest" titleAs="h2">
+              <div className="flex flex-col gap-4 items-start">
+                <div className="flex flex-col gap-1">
+                  <p className="label" style={{ margin: 0 }}>
+                    {`${request.requestedBy.name} contests · ${formatWeekdayDayMonth(request.contestedAt!)}`}
+                  </p>
+                  {request.contestNote && <p className="body-ui" style={text}>{request.contestNote}</p>}
+                </div>
+                {reviewed && (
+                  <div className="flex flex-col gap-2 items-start">
+                    <p className="label" style={{ margin: 0 }}>
+                      {`Verdict from ${reviewed.by?.name ?? 'a reviewer'} · ${formatWeekdayDayMonth(reviewed.createdAt)}`}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusPill tone={pill.tone}>{pill.label}</StatusPill>
+                      <Badge variant="outline">{VERDICT_LABEL[reviewed.verdict]}</Badge>
+                    </div>
+                    {reviewed.note && <p className="body-ui" style={text}>{reviewed.note}</p>}
+                  </div>
+                )}
+              </div>
+            </Card>
+          )}
+          {mode === 'decide' || mode === 'verdict' || mode === 'settle' ? (
             <DecisionForm
               requestId={request.id}
               ticketNumber={t.ticketNumber}
@@ -224,12 +266,8 @@ export default async function ReviewRequestPage({ params }: { params: Promise<{ 
               solutions={solutions}
             />
           ) : mode === 'blocked' ? (
-            <Alert tone="info" title="You can't decide this one">
-              {request.state === 'PENDING'
-                ? 'You work on this ticket, so another reviewer decides it.'
-                : 'You work on this ticket, so another admin gives the verdict.'}
-            </Alert>
-          ) : (
+            <Alert tone="info" title="You can't decide this one">{blockedReason}</Alert>
+          ) : contestOpen ? null : (
             <Card title="Decision" titleAs="h2">
               <div className="flex flex-col gap-3 items-start">
                 <StatusPill tone={pill.tone}>{pill.label}</StatusPill>

@@ -2,7 +2,7 @@ import { prisma } from '@/lib/prisma'
 import { helpKey, onHoldKey, overdueKey } from '@/lib/notification-keys'
 import { getDashboardSettings } from '@/lib/dashboard-settings.server'
 import { isOverdue } from '@/lib/escalation/routing'
-import { escalationBellItem, mergeL2BellEntries } from '@/lib/escalation/review-view'
+import { decidedBellItem, escalationBellItem, mergeL2BellEntries, type BellRequest } from '@/lib/escalation/review-view'
 import NotificationBellClient, { type BellItem } from './NotificationBellClient'
 
 /**
@@ -24,7 +24,7 @@ export default async function NotificationBell({
     prisma.notification.findMany({
       where: { userId, readAt: null, ticket: { archivedAt: null } },
       select: {
-        id: true, type: true, createdAt: true,
+        id: true, type: true, createdAt: true, actorId: true,
         actor: { select: { name: true } },
         ticket: { select: { id: true, ticketNumber: true, engineer: { select: { name: true } } } },
       },
@@ -63,16 +63,23 @@ export default async function NotificationBell({
     isAdmin ? getDashboardSettings() : null,
   ])
 
-  // Escalation notifications link to the request: the pending one to review, and who made the decided one.
+  // Escalation notifications link to the request: the pending one to review, and the one a decision or contest is about.
   const l2TicketIds = [...new Set(events.filter(n => n.type !== 'TICKET_ASSIGNED' && n.type !== 'COENGINEER_ADDED').map(n => n.ticket.id))]
   const l2Requests = l2TicketIds.length
     ? await prisma.escalationRequest.findMany({
         where: { ticketId: { in: l2TicketIds } },
-        select: { id: true, ticketId: true, state: true, requestedById: true },
+        select: {
+          id: true, ticketId: true, state: true, createdAt: true, requestedById: true, decidedById: true,
+          contestedAt: true, contestResolvedById: true,
+          verdicts: { where: { source: 'REVIEWER' }, orderBy: { createdAt: 'desc' }, take: 1, select: { byId: true } },
+        },
+        orderBy: { createdAt: 'desc' },
       })
     : []
   const pendingOn = new Map(l2Requests.filter(r => r.state === 'PENDING').map(r => [r.ticketId, r.id]))
-  const requestedOn = (ticketId: string) => l2Requests.some(r => r.ticketId === ticketId && r.requestedById === userId)
+  const requestsOn = (ticketId: string): BellRequest[] => l2Requests
+    .filter(r => r.ticketId === ticketId)
+    .map(r => ({ ...r, reviewedById: r.verdicts[0]?.byId ?? null }))
 
   const overdue = settings
     ? pendingL2.filter(r => isOverdue(r.createdAt, now, settings.escOverdueHours, settings.escDayStartHour, settings.escDayEndHour))
@@ -126,8 +133,10 @@ export default async function NotificationBell({
         }]
       }
       if (n.type !== 'ESCALATION_DECIDED') return [] // ESCALATION_REQUESTED: merged above.
-      const { kind, text } = escalationBellItem({ type: n.type, actorName: n.actor?.name ?? null, recipientIsRequester: requestedOn(n.ticket.id) })
-      return [{ ...base, kind, text }]
+      const item = decidedBellItem({ createdAt: n.createdAt, actorId: n.actorId, actorName: n.actor?.name ?? null }, userId, requestsOn(n.ticket.id))
+      // An admin settles a contest on the request page; the requester follows their request on the ticket.
+      const href = item.contest && isAdmin && item.requestId ? `/review/${item.requestId}` : undefined
+      return [{ ...base, kind: 'decided', text: item.text, ...(href ? { href } : {}) }]
     }),
     ...helpItems.filter(i => !read.has(i.key)).map(({ t, key }): BellItem => ({
       kind: 'help', id: key, ticketId: t.id, ticketNumber: t.ticketNumber,

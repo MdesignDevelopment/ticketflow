@@ -38,6 +38,45 @@ export function escalationBellItem(n: {
   return { kind: 'decided', text: n.recipientIsRequester ? `${who} decided your L2 request` : `${who} contests an L2 decision` }
 }
 
+/** A ticket's request as the bell needs it to tell what an ESCALATION_DECIDED notification is about. */
+export interface BellRequest {
+  id: string
+  createdAt: Date
+  requestedById: string
+  decidedById: string | null
+  /** Author of the REVIEWER verdict (the decider, or the admin who gave the verdict). */
+  reviewedById: string | null
+  contestedAt: Date | null
+  contestResolvedById: string | null
+}
+
+/**
+ * Bell line for an ESCALATION_DECIDED notification, from the request it is about (a notification stores only the
+ * ticket). A contest goes to admins, sent by the requester of the contested request; anything else goes to the
+ * requester: a decision, an admin verdict, or a settled contest. Never the verdict itself. `requests` is newest first.
+ */
+export function decidedBellItem(
+  n: { createdAt: Date; actorId: string | null; actorName: string | null },
+  recipientId: string,
+  requests: readonly BellRequest[],
+): { text: string; requestId: string | null; contest: boolean } {
+  const who = n.actorName ?? 'Someone'
+  const before = requests.filter(r => r.createdAt.getTime() <= n.createdAt.getTime())
+  const contested = before.filter(r => r.contestedAt && r.requestedById !== recipientId)
+  const own = before.filter(r => r.requestedById === recipientId)
+  const byActor = n.actorId ? contested.find(r => r.requestedById === n.actorId) : undefined
+  if (byActor || own.length === 0) {
+    const r = byActor ?? contested[0] ?? before[0]
+    return { text: `${who} contests an L2 decision`, requestId: r?.id ?? null, contest: true }
+  }
+  const actor = n.actorId
+  const r = (actor && own.find(x => x.decidedById === actor || x.reviewedById === actor || x.contestResolvedById === actor)) || own[0]
+  const text = actor && r.contestResolvedById === actor ? `${who} reviewed your contest`
+    : actor && !r.decidedById && r.reviewedById === actor ? `${who} reviewed your L2 request`
+    : `${who} decided your L2 request`
+  return { text, requestId: r.id, contest: false }
+}
+
 export interface L2BellEntry {
   requestId: string
   /** Unread "requests L2" notifications this entry stands for: "Mark as read" marks them all. */

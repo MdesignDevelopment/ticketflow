@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canDecide, canReview, escalationBellItem, evidenceLines, formatBusinessHours, mergeL2BellEntries, sortQueue, verdictOptions } from './review-view'
+import { canDecide, canReview, decidedBellItem, escalationBellItem, evidenceLines, formatBusinessHours, mergeL2BellEntries, sortQueue, verdictOptions } from './review-view'
 
 describe('sortQueue', () => {
   it('puts urgent requests first, then the oldest first', () => {
@@ -46,6 +46,41 @@ describe('escalationBellItem', () => {
   it('names "Someone" when the actor is gone', () => {
     expect(escalationBellItem({ type: 'ESCALATION_REQUESTED', actorName: null, recipientIsRequester: false }).text)
       .toBe('Someone requests L2')
+  })
+})
+
+describe('decidedBellItem', () => {
+  const at = (d: string) => new Date(`2026-12-${d}T09:00:00Z`)
+  const r = (id: string, o: Partial<Parameters<typeof decidedBellItem>[2][number]> = {}) => ({
+    id, createdAt: at('01'), requestedById: 'eng', decidedById: null, reviewedById: null, contestedAt: null, contestResolvedById: null, ...o,
+  })
+  const n = (actorId: string | null, d = '20') => ({ createdAt: at(d), actorId, actorName: actorId ? 'Bo' : null })
+
+  it('a decision tells the requester who decided', () => {
+    expect(decidedBellItem(n('rev'), 'eng', [r('a', { decidedById: 'rev', reviewedById: 'rev' })]))
+      .toEqual({ text: 'Bo decided your L2 request', requestId: 'a', contest: false })
+  })
+  it('a contest tells an admin who contests, and names the contested request', () => {
+    const rows = [r('b', { createdAt: at('10') }), r('a', { decidedById: 'rev', contestedAt: at('15') })]
+    expect(decidedBellItem(n('eng'), 'adm', rows)).toEqual({ text: 'Bo contests an L2 decision', requestId: 'a', contest: true })
+  })
+  it('is about the request, not the ticket: an admin who once requested L2 on it still gets the contest wording', () => {
+    const rows = [r('b', { requestedById: 'eng', createdAt: at('10'), decidedById: 'rev', contestedAt: at('15') }), r('a', { requestedById: 'adm' })]
+    expect(decidedBellItem(n('eng'), 'adm', rows)).toMatchObject({ text: 'Bo contests an L2 decision', requestId: 'b', contest: true })
+  })
+  it('a settled contest tells the requester without the verdict', () => {
+    const rows = [r('a', { decidedById: 'rev', reviewedById: 'rev', contestedAt: at('15'), contestResolvedById: 'adm' })]
+    expect(decidedBellItem(n('adm'), 'eng', rows)).toEqual({ text: 'Bo reviewed your contest', requestId: 'a', contest: false })
+  })
+  it('an admin verdict on an approved request reads as a review', () => {
+    expect(decidedBellItem(n('adm'), 'eng', [r('a', { reviewedById: 'adm' })]).text).toBe('Bo reviewed your L2 request')
+  })
+  it('ignores requests made after the notification', () => {
+    const rows = [r('b', { createdAt: at('21'), decidedById: 'adm' }), r('a', { decidedById: 'rev', contestResolvedById: 'adm' })]
+    expect(decidedBellItem(n('adm'), 'eng', rows)).toMatchObject({ text: 'Bo reviewed your contest', requestId: 'a' })
+  })
+  it('names "Someone" when the actor is gone', () => {
+    expect(decidedBellItem(n(null), 'eng', [r('a', { decidedById: 'rev' })]).text).toBe('Someone decided your L2 request')
   })
 })
 

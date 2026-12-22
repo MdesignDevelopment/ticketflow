@@ -36,7 +36,7 @@ export async function POST(req: NextRequest, { params }: Params) {
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
   if (parsed.assigneeId) {
     const assignee = await prisma.user.findUnique({ where: { id: parsed.assigneeId }, select: { id: true, active: true, role: true } })
-    const error = assigneeError(assignee, ticket)
+    const error = assigneeError(assignee, ticket, actorId)
     if (error) return NextResponse.json({ error }, { status: 400 })
   }
   if (parsed.solutionId && !(await prisma.solution.findUnique({ where: { id: parsed.solutionId }, select: { id: true } }))) {

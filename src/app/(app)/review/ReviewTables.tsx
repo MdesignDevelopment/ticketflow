@@ -32,6 +32,17 @@ export interface VerdictRow {
   canDecide: boolean
 }
 
+/** A contested decision waiting for an admin to settle it. */
+export interface ContestRow {
+  id: string
+  ticketNumber: string
+  requesterName: string
+  reasonLabel: string
+  /** "Mon 21 Dec". */
+  contestedOn: string
+  canDecide: boolean
+}
+
 const muted = { color: 'var(--ink-muted)', margin: 0 }
 
 /** The ticket number: a link to the request when the viewer may decide it, plain text and why not otherwise. */
@@ -86,6 +97,13 @@ const verdictColumns: Array<TableColumn<VerdictRow>> = [
   { key: 'why', header: 'Why a verdict', render: r => <Badge variant="outline">{r.why}</Badge> },
 ]
 
+const contestColumns: Array<TableColumn<ContestRow>> = [
+  { key: 'ticketNumber', header: 'Ticket', render: r => <TicketCell row={r} /> },
+  { key: 'requesterName', header: 'Contested by' },
+  { key: 'reasonLabel', header: 'Reason' },
+  { key: 'contestedOn', header: 'Contested', render: r => <span className="whitespace-nowrap">{r.contestedOn}</span> },
+]
+
 export function PendingTable({ rows }: { rows: PendingRow[] }) {
   const router = useRouter()
   return (
@@ -111,6 +129,19 @@ export function VerdictTable({ rows }: { rows: VerdictRow[] }) {
       density="compact"
       onRowClick={r => { if (r.canDecide) router.push(`/review/${r.id}`) }}
       empty={<p className="body-sm" style={muted}>No approved request needs a verdict.</p>}
+    />
+  )
+}
+
+export function ContestTable({ rows }: { rows: ContestRow[] }) {
+  const router = useRouter()
+  return (
+    <Table
+      columns={contestColumns}
+      rows={rows}
+      density="compact"
+      onRowClick={r => { if (r.canDecide) router.push(`/review/${r.id}`) }}
+      empty={<p className="body-sm" style={muted}>No contest is waiting.</p>}
     />
   )
 }

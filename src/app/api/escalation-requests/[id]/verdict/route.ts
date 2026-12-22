@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { auth } from '@/lib/auth'
 import { adminVerdictError, parseVerdictBody, verdictError } from '@/lib/escalation/decision'
 import { EscalationConflict } from '@/lib/escalation/actions.server'
+import { notifyEscalation } from '@/lib/notifications.server'
 
 type Params = { params: Promise<{ id: string }> }
 
@@ -24,7 +25,7 @@ export async function POST(req: NextRequest, { params }: Params) {
   const { id } = await params
   const exists = await prisma.escalationRequest.findUnique({
     where: { id },
-    select: { requestedById: true, ticket: { select: { engineerId: true, coEngineers: { select: { id: true } } } } },
+    select: { ticketId: true, requestedById: true, ticket: { select: { engineerId: true, coEngineers: { select: { id: true } } } } },
   })
   if (!exists) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const refused = adminVerdictError(user, exists.requestedById, {
@@ -54,5 +55,8 @@ export async function POST(req: NextRequest, { params }: Params) {
     }
     throw err
   }
+  // The requester hears that their request was reviewed (they may contest it), never the verdict.
+  await notifyEscalation('ESCALATION_DECIDED', exists.ticketId, actorId, [exists.requestedById])
+    .catch(err => console.error('Escalation notifications failed', err))
   return NextResponse.json({ id, verdict: parsed.verdict })
 }
