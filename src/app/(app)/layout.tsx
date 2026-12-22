@@ -10,7 +10,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const session = await auth()
   if (!session) redirect('/login')
 
-  const user = session.user as any
+  const user = session.user as { id?: string; role?: string } | undefined
   const isEngineer = user?.role === 'ENGINEER'
   const isAdmin = user?.role === 'ADMIN'
   // Admins and allowed reviewers get "L2 review" in the nav, with the pending requests they may decide.

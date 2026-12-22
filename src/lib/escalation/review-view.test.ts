@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canDecide, escalationBellItem, evidenceLines, formatBusinessHours, sortQueue, verdictOptions } from './review-view'
+import { canDecide, escalationBellItem, evidenceLines, formatBusinessHours, mergeL2BellEntries, sortQueue, verdictOptions } from './review-view'
 
 describe('sortQueue', () => {
   it('puts urgent requests first, then the oldest first', () => {
@@ -76,5 +76,30 @@ describe('evidenceLines', () => {
   })
   it('copes with evidence that is not an object', () => {
     expect(evidenceLines(null, 'OTHER')).toEqual([])
+  })
+})
+
+describe('mergeL2BellEntries', () => {
+  const pendingOn = new Map([['t1', 'r1'], ['t2', 'r2']])
+  it('collapses every unread notification of a pending request into one entry that marks them all', () => {
+    expect(mergeL2BellEntries([{ id: 'n1', ticketId: 't1' }, { id: 'n2', ticketId: 't1' }], pendingOn, []))
+      .toEqual([{ requestId: 'r1', ids: ['n1', 'n2'], keys: [], overdue: false }])
+  })
+  it('drops notifications whose ticket has no pending request', () => {
+    expect(mergeL2BellEntries([{ id: 'n1', ticketId: 't9' }], pendingOn, [])).toEqual([])
+  })
+  it('an overdue request already listed takes the overdue wording and its key, not a second entry', () => {
+    expect(mergeL2BellEntries([{ id: 'n1', ticketId: 't1' }], pendingOn, [{ requestId: 'r1', key: 'l2req:r1:1', read: false }]))
+      .toEqual([{ requestId: 'r1', ids: ['n1'], keys: ['l2req:r1:1'], overdue: true }])
+  })
+  it('an overdue request with no notification is its own entry; a read one is gone', () => {
+    expect(mergeL2BellEntries([], pendingOn, [
+      { requestId: 'r2', key: 'l2req:r2:1', read: false },
+      { requestId: 'r3', key: 'l2req:r3:1', read: true },
+    ])).toEqual([{ requestId: 'r2', ids: [], keys: ['l2req:r2:1'], overdue: true }])
+  })
+  it('a read overdue key keeps the wording but is not marked again', () => {
+    expect(mergeL2BellEntries([{ id: 'n1', ticketId: 't1' }], pendingOn, [{ requestId: 'r1', key: 'l2req:r1:1', read: true }]))
+      .toEqual([{ requestId: 'r1', ids: ['n1'], keys: [], overdue: true }])
   })
 })

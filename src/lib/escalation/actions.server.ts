@@ -49,7 +49,22 @@ export async function withdrawRequest(tx: Tx, requestId: string, auto: boolean):
     where: { id: requestId, state: 'PENDING' },
     data: { state: 'WITHDRAWN', autoWithdrawn: auto },
   })
+  if (count > 0) {
+    const { ticketId } = await tx.escalationRequest.findUniqueOrThrow({ where: { id: requestId }, select: { ticketId: true } })
+    await clearReviewNotifications(tx, ticketId)
+  }
   return count > 0
+}
+
+/**
+ * A request left PENDING: every reviewer's unread "requests L2" notification on the ticket is read, so none lingers
+ * (a ticket has at most one pending request). Same idea as clearUnreadFor for assignments.
+ */
+async function clearReviewNotifications(tx: Tx, ticketId: string): Promise<void> {
+  await tx.notification.updateMany({
+    where: { ticketId, type: 'ESCALATION_REQUESTED', readAt: null },
+    data: { readAt: new Date() },
+  })
 }
 
 /** A write that lost to another change made at the same moment (the route answers 409). */
@@ -97,6 +112,7 @@ export async function decideRequest(
     },
   })
   if (count === 0) throw new EscalationConflict('This request was already decided.')
+  await clearReviewNotifications(tx, request.ticketId)
   await tx.escalationVerdictEntry.create({
     data: { requestId: request.id, verdict: d.verdict, source: 'REVIEWER', weight: 1, byId: actorId, note: d.note, createdAt: now },
   })

@@ -2,7 +2,7 @@ import { prisma } from '@/lib/prisma'
 import { helpKey, onHoldKey, overdueKey } from '@/lib/notification-keys'
 import { getDashboardSettings } from '@/lib/dashboard-settings.server'
 import { isOverdue } from '@/lib/escalation/routing'
-import { escalationBellItem } from '@/lib/escalation/review-view'
+import { escalationBellItem, mergeL2BellEntries } from '@/lib/escalation/review-view'
 import NotificationBellClient, { type BellItem } from './NotificationBellClient'
 
 /**
@@ -17,7 +17,8 @@ export default async function NotificationBell({
   userId: string
   isAdmin: boolean
 }) {
-  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
+  const now = new Date()
+  const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)
 
   const [events, onHold, help, pendingL2, settings] = await Promise.all([
     prisma.notification.findMany({
@@ -73,23 +74,46 @@ export default async function NotificationBell({
   const pendingOn = new Map(l2Requests.filter(r => r.state === 'PENDING').map(r => [r.ticketId, r.id]))
   const requestedOn = (ticketId: string) => l2Requests.some(r => r.ticketId === ticketId && r.requestedById === userId)
 
-  const now = new Date()
   const overdue = settings
     ? pendingL2.filter(r => isOverdue(r.createdAt, now, settings.escOverdueHours, settings.escDayStartHour, settings.escDayEndHour))
     : []
 
+  const overdueText = new Map(overdue.map(r => [r.id, `${r.requestedBy.name} requests L2 · waiting over ${settings!.escOverdueHours} business hours`]))
+  const overdueKeys = overdue.map(r => ({ requestId: r.id, key: overdueKey(r.id, r.createdAt) }))
   const helpItems = help.map(t => ({ t, key: helpKey(t.id, t.helpRequestedAt!) }))
   const holdItems = onHold.map(t => ({ t, key: onHoldKey(t.id, t.onHoldAt!) }))
-  const overdueText = new Map(overdue.map(r => [r.id, `${r.requestedBy.name} requests L2 · waiting over ${settings!.escOverdueHours} business hours`]))
-  const overdueItems = overdue.map(r => ({ r, key: overdueKey(r.id, r.createdAt) }))
-  const keys = [...helpItems, ...holdItems, ...overdueItems].map(i => i.key)
+  const keys = [...helpItems, ...holdItems, ...overdueKeys].map(i => i.key)
   const read = keys.length
     ? new Set((await prisma.notificationRead.findMany({ where: { userId, key: { in: keys } }, select: { key: true } })).map(r => r.key))
     : new Set<string>()
 
-  // One entry per L2 request: a request already listed "to review" takes the overdue wording instead of a second item.
-  const reviewListed = new Set<string>()
+  // One entry per pending L2 request: its "requests L2" notifications and its overdue reminder, marked read together.
+  const toReview = events.filter(n => n.type === 'ESCALATION_REQUESTED')
+  const l2Entries = mergeL2BellEntries(
+    toReview.map(n => ({ id: n.id, ticketId: n.ticket.id })),
+    pendingOn,
+    overdueKeys.map(o => ({ ...o, read: read.has(o.key) })),
+  )
+  const eventById = new Map(toReview.map(n => [n.id, n]))
+  const overdueById = new Map(overdue.map(r => [r.id, r]))
+
   const items: BellItem[] = [
+    ...l2Entries.map((e): BellItem => {
+      const n = e.ids.length ? eventById.get(e.ids[0])! : null
+      const r = overdueById.get(e.requestId)
+      const marks = { ids: e.ids, keys: e.keys }
+      if (n) {
+        const { text } = escalationBellItem({ type: 'ESCALATION_REQUESTED', actorName: n.actor?.name ?? null, recipientIsRequester: false })
+        return {
+          kind: 'review', id: n.id, ticketId: n.ticket.id, ticketNumber: n.ticket.ticketNumber, href: `/review/${e.requestId}`,
+          text: e.overdue ? overdueText.get(e.requestId)! : text, since: n.createdAt.toISOString(), marks,
+        }
+      }
+      return {
+        kind: 'overdue', id: e.keys[0], ticketId: r!.ticket.id, ticketNumber: r!.ticket.ticketNumber, href: `/review/${e.requestId}`,
+        text: overdueText.get(e.requestId)!, since: r!.createdAt.toISOString(), marks,
+      }
+    }),
     ...events.flatMap((n): BellItem[] => {
       const base = { id: n.id, ticketId: n.ticket.id, ticketNumber: n.ticket.ticketNumber, since: n.createdAt.toISOString() }
       if (n.type === 'TICKET_ASSIGNED' || n.type === 'COENGINEER_ADDED') {
@@ -101,14 +125,8 @@ export default async function NotificationBell({
             : `${n.actor?.name ?? 'Someone'} added you as co-engineer · ${n.ticket.engineer.name} owns it`,
         }]
       }
+      if (n.type !== 'ESCALATION_DECIDED') return [] // ESCALATION_REQUESTED: merged above.
       const { kind, text } = escalationBellItem({ type: n.type, actorName: n.actor?.name ?? null, recipientIsRequester: requestedOn(n.ticket.id) })
-      if (kind === 'review') {
-        // Already decided or withdrawn by the time the reviewer looks: nothing left to review.
-        const requestId = pendingOn.get(n.ticket.id)
-        if (!requestId || reviewListed.has(requestId)) return []
-        reviewListed.add(requestId)
-        return [{ ...base, kind, text: overdueText.get(requestId) ?? text, href: `/review/${requestId}` }]
-      }
       return [{ ...base, kind, text }]
     }),
     ...helpItems.filter(i => !read.has(i.key)).map(({ t, key }): BellItem => ({
@@ -118,10 +136,6 @@ export default async function NotificationBell({
     ...holdItems.filter(i => !read.has(i.key)).map(({ t, key }): BellItem => ({
       kind: 'onHold', id: key, ticketId: t.id, ticketNumber: t.ticketNumber,
       text: isAdmin ? t.engineer.name : null, since: t.onHoldAt!.toISOString(),
-    })),
-    ...overdueItems.filter(i => !read.has(i.key) && !reviewListed.has(i.r.id)).map(({ r, key }): BellItem => ({
-      kind: 'overdue', id: key, ticketId: r.ticket.id, ticketNumber: r.ticket.ticketNumber, href: `/review/${r.id}`,
-      text: overdueText.get(r.id)!, since: r.createdAt.toISOString(),
     })),
   ]
 

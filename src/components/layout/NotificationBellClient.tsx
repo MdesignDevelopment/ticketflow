@@ -15,6 +15,8 @@ export interface BellItem {
   ticketNumber: string
   /** Where the item opens; the ticket page when not set. */
   href?: string
+  /** Everything this item stands for (merged L2 entries); when not set, just its own id or key. */
+  marks?: { ids: string[]; keys: string[] }
   /** Second line; null for none. */
   text: string | null
   /** ISO: notified at, help asked at, on hold since, or L2 requested at. */
@@ -32,6 +34,7 @@ const SECTIONS: Array<{ kind: BellItem['kind']; title: string; label: string; su
 
 /** Stored notifications are marked read by row id; the others by their computed key. */
 const STORED: ReadonlyArray<BellItem['kind']> = ['assigned', 'review', 'decided']
+const marksOf = (i: BellItem) => i.marks ?? (STORED.includes(i.kind) ? { ids: [i.id], keys: [] } : { ids: [], keys: [i.id] })
 
 const daysSince = (iso: string) => Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000)
 const ago = (iso: string) => { const d = daysSince(iso); return d === 0 ? 'today' : d === 1 ? '1 day' : `${d} days` }
@@ -58,8 +61,8 @@ export default function NotificationBellClient({ items }: { items: BellItem[] })
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          ids: list.filter(i => STORED.includes(i.kind)).map(i => i.id),
-          keys: list.filter(i => !STORED.includes(i.kind)).map(i => i.id),
+          ids: list.flatMap(i => marksOf(i).ids),
+          keys: list.flatMap(i => marksOf(i).keys),
         }),
       })
       if (!res.ok) throw new Error()

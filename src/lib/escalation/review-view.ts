@@ -33,6 +33,47 @@ export function escalationBellItem(n: {
   return { kind: 'decided', text: n.recipientIsRequester ? `${who} decided your L2 request` : `${who} contests an L2 decision` }
 }
 
+export interface L2BellEntry {
+  requestId: string
+  /** Unread "requests L2" notifications this entry stands for: "Mark as read" marks them all. */
+  ids: string[]
+  /** The overdue read key, when unread. */
+  keys: string[]
+  /** Past the overdue limit: shown with the overdue wording. */
+  overdue: boolean
+}
+
+/**
+ * One bell entry per pending L2 request: its unread "requests L2" notifications (several after a re-request on the
+ * same ticket) and, for admins, its overdue reminder are merged, so marking the entry read clears everything behind
+ * it. Notifications on tickets with no pending request are dropped. Entries with notifications come first.
+ */
+export function mergeL2BellEntries(
+  stored: ReadonlyArray<{ id: string; ticketId: string }>,
+  pendingOn: ReadonlyMap<string, string>,
+  overdue: ReadonlyArray<{ requestId: string; key: string; read: boolean }>,
+): L2BellEntry[] {
+  const late = new Map(overdue.map(o => [o.requestId, o]))
+  const entries = new Map<string, L2BellEntry>()
+  for (const n of stored) {
+    const requestId = pendingOn.get(n.ticketId)
+    if (!requestId) continue
+    const entry = entries.get(requestId) ?? { requestId, ids: [], keys: [], overdue: false }
+    entry.ids.push(n.id)
+    entries.set(requestId, entry)
+  }
+  for (const entry of entries.values()) {
+    const o = late.get(entry.requestId)
+    if (!o) continue
+    entry.overdue = true
+    if (!o.read) entry.keys.push(o.key)
+  }
+  for (const o of overdue) {
+    if (!o.read && !entries.has(o.requestId)) entries.set(o.requestId, { requestId: o.requestId, ids: [], keys: [o.key], overdue: true })
+  }
+  return [...entries.values()]
+}
+
 /** 0.75 → "45 min", 2 → "2 h", 2.25 → "2 h 15 min". */
 export function formatBusinessHours(hours: number): string {
   const total = Math.max(0, Math.round(hours * 60))
