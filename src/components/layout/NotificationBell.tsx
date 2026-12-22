@@ -80,12 +80,15 @@ export default async function NotificationBell({
 
   const helpItems = help.map(t => ({ t, key: helpKey(t.id, t.helpRequestedAt!) }))
   const holdItems = onHold.map(t => ({ t, key: onHoldKey(t.id, t.onHoldAt!) }))
+  const overdueText = new Map(overdue.map(r => [r.id, `${r.requestedBy.name} requests L2 · waiting over ${settings!.escOverdueHours} business hours`]))
   const overdueItems = overdue.map(r => ({ r, key: overdueKey(r.id, r.createdAt) }))
   const keys = [...helpItems, ...holdItems, ...overdueItems].map(i => i.key)
   const read = keys.length
     ? new Set((await prisma.notificationRead.findMany({ where: { userId, key: { in: keys } }, select: { key: true } })).map(r => r.key))
     : new Set<string>()
 
+  // One entry per L2 request: a request already listed "to review" takes the overdue wording instead of a second item.
+  const reviewListed = new Set<string>()
   const items: BellItem[] = [
     ...events.flatMap((n): BellItem[] => {
       const base = { id: n.id, ticketId: n.ticket.id, ticketNumber: n.ticket.ticketNumber, since: n.createdAt.toISOString() }
@@ -102,7 +105,9 @@ export default async function NotificationBell({
       if (kind === 'review') {
         // Already decided or withdrawn by the time the reviewer looks: nothing left to review.
         const requestId = pendingOn.get(n.ticket.id)
-        return requestId ? [{ ...base, kind, text, href: `/review/${requestId}` }] : []
+        if (!requestId || reviewListed.has(requestId)) return []
+        reviewListed.add(requestId)
+        return [{ ...base, kind, text: overdueText.get(requestId) ?? text, href: `/review/${requestId}` }]
       }
       return [{ ...base, kind, text }]
     }),
@@ -114,9 +119,9 @@ export default async function NotificationBell({
       kind: 'onHold', id: key, ticketId: t.id, ticketNumber: t.ticketNumber,
       text: isAdmin ? t.engineer.name : null, since: t.onHoldAt!.toISOString(),
     })),
-    ...overdueItems.filter(i => !read.has(i.key)).map(({ r, key }): BellItem => ({
+    ...overdueItems.filter(i => !read.has(i.key) && !reviewListed.has(i.r.id)).map(({ r, key }): BellItem => ({
       kind: 'overdue', id: key, ticketId: r.ticket.id, ticketNumber: r.ticket.ticketNumber, href: `/review/${r.id}`,
-      text: `${r.requestedBy.name} requests L2 · waiting over ${settings!.escOverdueHours} business hours`, since: r.createdAt.toISOString(),
+      text: overdueText.get(r.id)!, since: r.createdAt.toISOString(),
     })),
   ]
 

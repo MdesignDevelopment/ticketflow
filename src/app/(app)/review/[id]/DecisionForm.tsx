@@ -15,7 +15,7 @@ export interface DecisionFormProps {
   mode: 'decide' | 'verdict'
   /** For "Assign an engineer": active engineers not on the ticket, with the open tickets they own. */
   candidates: { id: string; name: string; open: number }[]
-  /** For "Take it over": an optional Library solution. */
+  /** For "Take it over" and "Send back": an optional Library solution. */
   solutions: { id: string; title: string }[]
 }
 
@@ -65,7 +65,7 @@ export default function DecisionForm({ requestId, ticketNumber, mode, candidates
         ? {
             action, verdict: verdict as EscalationVerdict, note: note.trim(),
             ...(action === 'ASSIGN' ? { assigneeId } : {}),
-            ...(action === 'SOLVE' && solutionId ? { solutionId } : {}),
+            ...((action === 'SOLVE' || action === 'SEND_BACK') && solutionId ? { solutionId } : {}),
           }
         : { verdict, note: note.trim() }
       const res = await fetch(`/api/escalation-requests/${requestId}/${deciding ? 'decision' : 'verdict'}`, {
@@ -116,14 +116,14 @@ export default function DecisionForm({ requestId, ticketNumber, mode, candidates
             required
           />
         )}
-        {action === 'SOLVE' && (
+        {(action === 'SOLVE' || action === 'SEND_BACK') && (
           <Combobox
             label="Solution (optional)"
             options={solutions.map(s => ({ value: s.id, label: s.title }))}
             value={solutionId}
             onChange={v => setSolutionId(v)}
             emptyText="No solution matches"
-            hint="Link the Library solution you used, if there is one."
+            hint={action === 'SOLVE' ? 'Link the Library solution you used, if there is one.' : 'A Library solution the engineer should try first.'}
           />
         )}
         <Select

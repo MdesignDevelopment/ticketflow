@@ -30,7 +30,8 @@ export function parseDecisionBody(body: unknown): ParsedDecision {
   }
   const assigneeId = b.action === 'ASSIGN' ? text(b.assigneeId) || null : null
   if (b.action === 'ASSIGN' && !assigneeId) return { ok: false, error: 'Choose an engineer to assign.' }
-  const solutionId = b.action === 'SOLVE' ? text(b.solutionId) || null : null
+  // A Library solution: the one the reviewer used (Solve), or one to try first (Send back).
+  const solutionId = b.action === 'SOLVE' || b.action === 'SEND_BACK' ? text(b.solutionId) || null : null
   return { ok: true, action: b.action, verdict: b.verdict, note, assigneeId, solutionId }
 }
 

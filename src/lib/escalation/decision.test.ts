@@ -42,9 +42,11 @@ describe('parseDecisionBody', () => {
     expect(assign).toMatchObject({ ok: true, assigneeId: 'u1' })
     expect(parseDecisionBody({ ...ok, assigneeId: 'u1' })).toMatchObject({ ok: true, assigneeId: null })
   })
-  it('keeps solutionId only for SOLVE', () => {
+  it('keeps solutionId only for SOLVE and SEND_BACK', () => {
     expect(parseDecisionBody({ ...ok, action: 'SOLVE', verdict: 'VALID', solutionId: 's1' })).toMatchObject({ solutionId: 's1' })
-    expect(parseDecisionBody({ ...ok, solutionId: 's1' })).toMatchObject({ solutionId: null })
+    expect(parseDecisionBody({ ...ok, action: 'SEND_BACK', verdict: 'NOT_VALID', solutionId: 's1' })).toMatchObject({ solutionId: 's1' })
+    expect(parseDecisionBody({ ...ok, action: 'APPROVE', verdict: 'VALID', solutionId: 's1' })).toMatchObject({ solutionId: null })
+    expect(parseDecisionBody({ ...ok, action: 'ASSIGN', verdict: 'NOT_VALID', assigneeId: 'u1', solutionId: 's1' })).toMatchObject({ solutionId: null })
   })
 })
 
