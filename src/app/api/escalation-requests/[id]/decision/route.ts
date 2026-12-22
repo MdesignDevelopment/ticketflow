@@ -2,10 +2,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { auth } from '@/lib/auth'
 import { notifyAssignments, notifyEscalation } from '@/lib/notifications.server'
-import { assigneeError, parseDecisionBody } from '@/lib/escalation/decision'
+import { APPROVE_JIRA_ERROR, approvalJira, assigneeError, parseDecisionBody } from '@/lib/escalation/decision'
 import { eligibleReviewerIds } from '@/lib/escalation/reviewers.server'
 import { EscalationConflict, decideRequest } from '@/lib/escalation/actions.server'
 import { ACTION_STATE } from '@/lib/escalation/routing'
+import { assignmentBlock } from '@/lib/availability.server'
 
 type Params = { params: Promise<{ id: string }> }
 
@@ -22,7 +23,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     where: { id },
     select: {
       id: true, ticketId: true, reason: true, state: true, requestedById: true,
-      ticket: { select: { engineerId: true, coEngineers: { select: { id: true } } } },
+      ticket: { select: { engineerId: true, description: true, coEngineers: { select: { id: true } } } },
     },
   })
   if (!request) return NextResponse.json({ error: 'Not found' }, { status: 404 })
@@ -34,9 +35,12 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   const parsed = parseDecisionBody(await req.json().catch(() => null))
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
+  // Approving sends the ticket to L2, which needs its Jira ticket: sent with the decision, or already in the description.
+  const jira = parsed.action === 'APPROVE' ? approvalJira(parsed.jiraLink, request.ticket.description) : null
+  if (parsed.action === 'APPROVE' && !jira) return NextResponse.json({ error: APPROVE_JIRA_ERROR }, { status: 400 })
   if (parsed.assigneeId) {
     const assignee = await prisma.user.findUnique({ where: { id: parsed.assigneeId }, select: { id: true, active: true, role: true } })
-    const error = assigneeError(assignee, ticket, actorId)
+    const error = assigneeError(assignee, ticket, actorId) ?? await assignmentBlock([parsed.assigneeId], actorId)
     if (error) return NextResponse.json({ error }, { status: 400 })
   }
   if (parsed.solutionId && !(await prisma.solution.findUnique({ where: { id: parsed.solutionId }, select: { id: true } }))) {
@@ -44,7 +48,8 @@ export async function POST(req: NextRequest, { params }: Params) {
   }
 
   try {
-    await prisma.$transaction(tx => decideRequest(tx, request, parsed, actorId))
+    const addJiraLink = jira?.addToDescription ? jira.link : null
+    await prisma.$transaction(tx => decideRequest(tx, request, { ...parsed, addJiraLink }, actorId))
   } catch (err) {
     if (err instanceof EscalationConflict) return NextResponse.json({ error: err.message }, { status: 409 })
     throw err

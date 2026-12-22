@@ -14,12 +14,14 @@ import { OPEN_STATUSES } from '@/lib/dashboard-rules'
 import { escalationReasonLabel, isEscalationReason } from '@/lib/escalation-reasons'
 import { adminVerdictError, settleError, verdictError } from '@/lib/escalation/decision'
 import { l1SinceOf } from '@/lib/escalation/request'
+import { jiraUrl } from '@/lib/jira-link'
 import { eligibleReviewerIds, reviewerOf } from '@/lib/escalation/reviewers.server'
 import { EVIDENCE_PART_LABEL, ROUTE_LABEL, VERDICT_LABEL, evidenceLines, formatBusinessHours } from '@/lib/escalation/review-view'
 import type { EvidencePart } from '@/lib/escalation/evidence'
 import { requestPill } from '@/app/(app)/tickets/[id]/escalation-view'
 import MarkNotificationsRead from '@/app/(app)/tickets/[id]/MarkNotificationsRead'
 import DecisionForm from './DecisionForm'
+import { withAway } from '@/lib/availability.server'
 
 const muted = { color: 'var(--ink-muted)', margin: 0 }
 const text = { color: 'var(--ink)', margin: 0, whiteSpace: 'pre-wrap' as const, overflowWrap: 'anywhere' as const }
@@ -65,7 +67,7 @@ export default async function ReviewRequestPage({ params }: { params: Promise<{ 
       ticket: {
         select: {
           id: true, ticketNumber: true, status: true, urgency: true, subcontractor: true, designPartner: true,
-          issueTopic: true, assignedAt: true, receivedAt: true, createdAt: true, engineerId: true,
+          issueTopic: true, assignedAt: true, receivedAt: true, createdAt: true, engineerId: true, description: true,
           engineer: { select: { name: true } },
           coEngineers: { select: { id: true } },
         },
@@ -135,9 +137,9 @@ export default async function ReviewRequestPage({ params }: { params: Promise<{ 
   ])
 
   const opens = new Map(openByOwner.map(g => [g.engineerId, g._count._all]))
-  const candidates = engineers
-    .filter(e => e.id !== t.engineerId && !people.coEngineerIds.includes(e.id))
-    .map(e => ({ id: e.id, name: e.name, open: opens.get(e.id) ?? 0 }))
+  // Engineers away today (leave, project) are listed but can't be picked.
+  const candidates = (await withAway(engineers.filter(e => e.id !== t.engineerId && !people.coEngineerIds.includes(e.id)), reviewer.id))
+    .map(e => ({ id: e.id, name: e.name, open: opens.get(e.id) ?? 0, away: e.away }))
 
   const l1Hours = businessHoursBetween(l1SinceOf(t), request.createdAt, settings.escDayStartHour, settings.escDayEndHour)
   const parts = (Array.isArray(request.evidenceParts) ? request.evidenceParts : []).filter(isPart)
@@ -264,6 +266,7 @@ export default async function ReviewRequestPage({ params }: { params: Promise<{ 
               mode={mode}
               candidates={candidates}
               solutions={solutions}
+              jiraLink={jiraUrl(t.description)}
             />
           ) : mode === 'blocked' ? (
             <Alert tone="info" title="You can't decide this one">{blockedReason}</Alert>

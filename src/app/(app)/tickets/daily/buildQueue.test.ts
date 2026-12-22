@@ -70,4 +70,16 @@ describe('shapeWorkload (who has room)', () => {
     expect(w.highLoadAbove).toBe(3.5)
     expect(w.rows.map(r => r.highLoad)).toEqual([false, false, true])
   })
+  it('puts engineers who are away last, with the reason, whatever their load', () => {
+    const users = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }, { id: 'c', name: 'C' }]
+    const raw = [t('x', { engineerId: 'b' }), t('y', { engineerId: 'b' })]
+    const w = shapeWorkload(users, raw, new Map([['a', 'On leave until 3 Jan 2027']]))
+    expect(w.rows.map(r => r.name)).toEqual(['C', 'B', 'A'])
+    expect(w.rows.map(r => r.away)).toEqual([null, null, 'On leave until 3 Jan 2027'])
+  })
+  it('shows upcoming leave without moving the row, and not for someone already away', () => {
+    const users = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }]
+    const w = shapeWorkload(users, [], new Map([['a', 'On leave until 3 Jan 2027']]), new Map([['a', 'On a project from 5 Jan 2027'], ['b', 'On leave from 24 Dec 2026']]))
+    expect(w.rows.map(r => [r.name, r.awaySoon])).toEqual([['B', 'On leave from 24 Dec 2026'], ['A', null]])
+  })
 })

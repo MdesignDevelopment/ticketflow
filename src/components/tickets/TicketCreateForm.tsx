@@ -18,6 +18,7 @@ import { TICKET_STATUS_OPTIONS, URGENCY_OPTIONS } from '@/components/ui/TicketPi
 import { ON_HOLD_REASON, ON_HOLD_REASON_OPTIONS, isOnHoldReason } from '@/lib/on-hold-reasons'
 import type { TicketFormOptions } from '@/lib/ticket-form'
 import type { SavedTicket } from './TicketSavedDialog'
+import { engineerOption } from '@/lib/availability'
 
 interface Props {
   options: TicketFormOptions
@@ -292,7 +293,7 @@ export default function TicketCreateForm({ options, onSaved, onCancel, layout, f
     }
   }
 
-  const engineerOpts = engineers.map(e => ({ value: e.id, label: e.name }))
+  const engineerOpts = engineers.map(e => engineerOption(e))
   const documentationOpts = documentations.map(d => ({
     value: d.id,
     label: d.title,

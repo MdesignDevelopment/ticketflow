@@ -25,7 +25,8 @@ export interface AssignData {
   owner: string
   coEngineerIds: string[]
   /** Active engineers who could be assigned (not the owner, not already on it), with their open tickets. */
-  candidates: { id: string; name: string; open: number }[]
+  /** `away`: on leave or on a project today, so not assignable. */
+  candidates: { id: string; name: string; open: number; away: string | null }[]
 }
 
 /** Holds the "Edit ticket", "Assign an engineer" and on-hold status dialogs so any button on the page can open them. */
@@ -116,7 +117,7 @@ function AssignEngineerDialog({ ticketId, ticketNumber, owner, coEngineerIds, ca
           value={picked}
           onChange={e => { setPicked(e.target.value); setError(undefined) }}
           placeholder="Choose an engineer"
-          options={candidates.map(c => ({ value: c.id, label: `${c.name} · ${c.open} open` }))}
+          options={candidates.map(c => ({ value: c.id, label: `${c.name} · ${c.away ?? `${c.open} open`}`, disabled: !!c.away || undefined }))}
           hint="Open tickets they own now, to see who has room."
           error={error}
           required

@@ -215,7 +215,7 @@ function WhoHasRoom({ workload }: { workload: WorkloadSection }) {
           <p className="body-sm text-ink-muted tf-daily__caption">
             <span>Team average {oneDecimal(workload.teamAverage)} open. High load above&nbsp;{oneDecimal(workload.highLoadAbove)}</span>
           </p>
-          <List density="compact" label="Open tickets per engineer, fewest first">
+          <List density="compact" label="Open tickets per engineer, fewest first; engineers away today last">
             {workload.rows.map(r => (
               <ListItem
                 key={r.id}
@@ -224,6 +224,8 @@ function WhoHasRoom({ workload }: { workload: WorkloadSection }) {
                   <span className="tf-room__name">
                     {r.name}
                     {r.highLoad && <StatusPill tone="warning" icon="triangle-alert">High load</StatusPill>}
+                    {r.away && <StatusPill tone="neutral" icon="calendar">{r.away}</StatusPill>}
+                    {r.awaySoon && <StatusPill tone="info" icon="clock">{r.awaySoon}</StatusPill>}
                   </span>
                 }
                 meta={r.open > 0

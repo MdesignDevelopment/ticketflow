@@ -10,6 +10,7 @@ import { ENGINE_VERSION, evidenceErrors, evidenceScore } from '@/lib/escalation/
 import { isLate, routeFor } from '@/lib/escalation/routing'
 import {
   OVERRIDE_MIN_LENGTH,
+  SELF_APPROVE_JIRA_ERROR,
   canWithdrawRequest,
   chooseRoute,
   escalationSettingsSnap,
@@ -17,6 +18,7 @@ import {
   parseRequestBody,
   selfApproves,
 } from '@/lib/escalation/request'
+import { approvalJira } from '@/lib/escalation/decision'
 import { loadCredibility, loadEvidenceFacts } from '@/lib/escalation/facts.server'
 import { eligibleReviewerIds } from '@/lib/escalation/reviewers.server'
 import { EscalationConflict, approveRequest, withdrawRequest } from '@/lib/escalation/actions.server'
@@ -38,7 +40,7 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   const parsed = parseRequestBody(await req.json().catch(() => null))
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
-  const { reason, evidence, whatChanged, override } = parsed
+  const { reason, evidence, whatChanged, override, jiraLink } = parsed
 
   const { id } = await params
   const ticket = await prisma.ticket.findUnique({
@@ -66,9 +68,6 @@ export async function POST(req: NextRequest, { params }: Params) {
     select: { state: true },
   })
   if (latest?.state === 'PENDING') return NextResponse.json({ error: PENDING_EXISTS }, { status: 409 })
-  if (!jiraUrl(ticket.description)) {
-    return NextResponse.json({ error: 'A Jira ticket link (atlassian.net) is required in the description when escalating to L2.' }, { status: 400 })
-  }
   const errors = evidenceErrors(reason, evidence)
   if (Object.keys(errors).length > 0) return NextResponse.json({ errors }, { status: 400 })
   if (needsWhatChanged(latest?.state ?? null, whatChanged)) {
@@ -84,7 +83,8 @@ export async function POST(req: NextRequest, { params }: Params) {
   const { score, parts } = evidenceScore(facts)
   const urgent = ticket.urgency === 'HIGH'
   const suggestedRoute = routeFor(score, credibility.band, urgent)
-  const choice = chooseRoute(settings.escEnforceRouting === 1, suggestedRoute, override)
+  // The fast lane approves with no reviewer, so only when the description already has the Jira link.
+  const choice = chooseRoute(settings.escEnforceRouting === 1, suggestedRoute, override, !!jiraUrl(ticket.description))
   if (choice.kind === 'rework') {
     return NextResponse.json({ rework: true, parts, solutionHint: facts.solutionHint }, { status: 422 })
   }
@@ -95,6 +95,9 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   const reviewers = route === 'REVIEW' ? await eligibleReviewerIds({ engineerId: ticket.engineerId, coEngineerIds }, user.id) : []
   const selfApproved = selfApproves(route, reviewers.length, user.role)
+  // An admin's self-approval sends the ticket to L2 straight away, so it needs the Jira link (sent or in the description).
+  const selfJira = selfApproved ? approvalJira(jiraLink, ticket.description) : null
+  if (selfApproved && !selfJira) return NextResponse.json({ error: SELF_APPROVE_JIRA_ERROR }, { status: 400 })
   const sampled = route === 'FAST_LANE' && Math.random() < settings.escSampleRatePercent / 100
   const requesterId = user.id
 
@@ -126,7 +129,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         select: { id: true, ticketId: true, reason: true },
       })
       if (route === 'FAST_LANE' || selfApproved) {
-        await approveRequest(tx, request, requesterId)
+        await approveRequest(tx, request, requesterId, selfJira?.addToDescription ? selfJira.link : null)
         return { id: request.id, state: 'APPROVED', route }
       }
       return { id: request.id, state: 'PENDING', route }

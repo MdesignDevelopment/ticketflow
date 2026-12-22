@@ -31,7 +31,11 @@ const optionalText = (v: unknown): string | null => (typeof v === 'string' && v.
 
 export type ParsedRequestBody =
   | { ok: false; error: string }
-  | { ok: true; reason: EscalationReason; evidence: Evidence; whatChanged: string | null; override: string | null }
+  | {
+      ok: true; reason: EscalationReason; evidence: Evidence; whatChanged: string | null; override: string | null
+      /** Optional: an admin's Jira link, used when their request approves itself (see selfApproves). */
+      jiraLink: string | null
+    }
 
 export function parseRequestBody(body: unknown): ParsedRequestBody {
   const b = body && typeof body === 'object' ? (body as Record<string, unknown>) : {}
@@ -42,8 +46,11 @@ export function parseRequestBody(body: unknown): ParsedRequestBody {
     evidence: pickEvidence(b.evidence),
     whatChanged: optionalText(b.whatChanged),
     override: optionalText(b.override),
+    jiraLink: optionalText(b.jiraLink),
   }
 }
+
+export const SELF_APPROVE_JIRA_ERROR = 'Add the Jira ticket link: nobody else can review this request, so it is approved straight away.'
 
 /** Per topic: share of tickets closed at L1 (DONE) among closed tickets (DONE + DONE_BY_L2); null when none. */
 export function topicL1Rates(
@@ -122,9 +129,13 @@ export type RouteChoice =
   | { kind: 'rework' }
   | { kind: 'shortOverride' }
 
-/** Phase 1 (not enforced): always REVIEW. Phase 2: the suggestion; REWORK needs an override note, which makes it REVIEW. */
-export function chooseRoute(enforce: boolean, suggested: EscalationRoute, override: string | null): RouteChoice {
+/**
+ * Phase 1 (not enforced): always REVIEW. Phase 2: the suggestion; REWORK needs an override note, which makes it REVIEW.
+ * FAST_LANE approves with no reviewer, so it needs a Jira link already in the description (`hasJira`); else REVIEW.
+ */
+export function chooseRoute(enforce: boolean, suggested: EscalationRoute, override: string | null, hasJira: boolean): RouteChoice {
   if (!enforce) return { kind: 'route', route: 'REVIEW', overrideNote: null }
+  if (suggested === 'FAST_LANE' && !hasJira) return { kind: 'route', route: 'REVIEW', overrideNote: null }
   if (suggested !== 'REWORK') return { kind: 'route', route: suggested, overrideNote: null }
   if (!override) return { kind: 'rework' }
   if (override.length < OVERRIDE_MIN_LENGTH) return { kind: 'shortOverride' }

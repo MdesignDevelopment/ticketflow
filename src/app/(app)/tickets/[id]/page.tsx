@@ -16,6 +16,7 @@ import { getDashboardSettings } from '@/lib/dashboard-settings.server'
 import { jiraUrl } from '@/lib/jira-link'
 import { OPEN_STATUSES } from '@/lib/dashboard-rules'
 import { canJoin, canManageCoEngineers, canWithdraw, isSolvedStatus, namesText } from '@/lib/co-engineers'
+import { withAway } from '@/lib/availability.server'
 import { formatWeekdayDayMonth } from '@/lib/business-days'
 import { escalationSince, getOpenL2Ages } from '@/app/(app)/admin/internal-dashboard/l2/getL2Data'
 import TicketAttachments from './TicketAttachments'
@@ -136,7 +137,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
   const now = new Date()
 
   const settings = await getDashboardSettings()
-  const [ticket, documentations, engineers, popZones, issueTopics, solutionTopics, partners, requests] = await Promise.all([
+  const [ticket, documentations, activeUsers, popZones, issueTopics, solutionTopics, partners, requests] = await Promise.all([
     prisma.ticket.findUnique({
       where: { id },
       include: {
@@ -257,6 +258,9 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
   // Credit goes to whoever marked it solved; worth a row only when that isn't the owner.
   const solvedByOther = isSolvedStatus(ticket.status) && ticket.solvedBy && ticket.solvedBy.id !== ticket.engineerId ? ticket.solvedBy.name : null
 
+  // Who is away today (leave, project): shown in the pickers and not assignable.
+  const engineers = await withAway(activeUsers, viewer.id)
+
   // "Assign an engineer" (open tickets): active engineers not on it yet, with the open tickets they own.
   const assignable = canManage && isOpenWorkOrWaiting(s.kind)
   const openByOwner = assignable
@@ -274,7 +278,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
         coEngineerIds,
         candidates: engineers
           .filter(e => e.role === 'ENGINEER' && e.id !== ticket.engineerId && !coEngineerIds.includes(e.id))
-          .map(e => ({ id: e.id, name: e.name, open: openByOwner.get(e.id) ?? 0 })),
+          .map(e => ({ id: e.id, name: e.name, open: openByOwner.get(e.id) ?? 0, away: e.away })),
       }
     : null
 
@@ -282,9 +286,9 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
     ? {
         ticket,
         documentations,
-        engineers: engineers.map(({ id, name }) => ({ id, name })),
+        engineers: engineers.map(({ id, name, away }) => ({ id, name, away })),
         canManageCoEngineers: canManage,
-        coEngineerOptions: engineers.filter(e => e.role === 'ADMIN' || e.role === 'ENGINEER').map(({ id, name }) => ({ id, name })),
+        coEngineerOptions: engineers.filter(e => e.role === 'ADMIN' || e.role === 'ENGINEER').map(({ id, name, away }) => ({ id, name, away })),
         popZones: popZones.map(p => p.name),
         issueTopics: issueTopics.map(t => t.name),
         solutionTopics: solutionTopics.map(t => t.name),
@@ -303,6 +307,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
         ticketNumber: ticket.ticketNumber,
         sentBack: latestRequest?.state === 'SENT_BACK',
         solution: await topicSolution(ticket.id, ticket.issueTopic),
+        askJira: isAdmin && !jira,
       }
     : null
   // The request card: the requester, the owner, co-engineers, admins and reviewers. Others only see the pending pill.

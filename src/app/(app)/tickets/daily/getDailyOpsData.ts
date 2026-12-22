@@ -3,6 +3,8 @@ import { businessDaysBetween, effectiveStart } from '@/lib/be-calendar'
 import { brusselsYmd } from '@/lib/time-frames'
 import { reopenWindowEnd, SOLVED_STATUSES } from '@/lib/reopen-window'
 import { getDashboardSettings } from '@/lib/dashboard-settings.server'
+import { awaySoon, awayToday } from '@/lib/availability.server'
+import { awayLabel, upcomingLabel } from '@/lib/availability'
 import type {
   AgingBucket, AgingSection, AgingTicket, ClosingSection, DailyOpsData, DailyOpsSettings, NotStartedSection,
   NotStartedTicket, OnHoldByReason, OpenStatus, QueueReason, QueueSection, QueueTicket, RemindersSection, ReturnedSection, TicketRef,
@@ -55,7 +57,8 @@ export function shapeNotStarted(tickets: RawOpenTicket[], now: Date): NotStarted
   return { count: rows.length, tickets: rows.map(r => { const { _t: _omit, ...rest } = r; void _omit; return rest }) }
 }
 
-export function shapeWorkload(users: RawUser[], tickets: RawOpenTicket[]): WorkloadSection {
+/** `away`: label per engineer away today (leave, project work); `soon`: label per engineer whose next period starts in the coming days. */
+export function shapeWorkload(users: RawUser[], tickets: RawOpenTicket[], away: Map<string, string> = new Map(), soon: Map<string, string> = new Map()): WorkloadSection {
   const byUser = new Map<string, WorkloadRow>()
   for (const u of users) byUser.set(u.id, emptyRow(u))
   for (const t of tickets) {
@@ -69,8 +72,12 @@ export function shapeWorkload(users: RawUser[], tickets: RawOpenTicket[]): Workl
     row.byStatus[t.status as OpenStatus]++
     row.ticketIds.push(t.id)
   }
-  // Fewest open first: the question is "who has room?".
-  const rows = [...byUser.values()].sort((a, b) => a.open - b.open || a.name.localeCompare(b.name))
+  for (const r of byUser.values()) {
+    r.away = away.get(r.id) ?? null
+    r.awaySoon = r.away ? null : soon.get(r.id) ?? null
+  }
+  // Fewest open first: the question is "who has room?". Someone away has none, so they come last.
+  const rows = [...byUser.values()].sort((a, b) => Number(!!a.away) - Number(!!b.away) || a.open - b.open || a.name.localeCompare(b.name))
   const avg = teamAverage(rows)
   const highLoadAbove = Math.round(avg * 1.5 * 10) / 10
   for (const r of rows) r.highLoad = rows.length > 1 && r.open > highLoadAbove
@@ -83,6 +90,8 @@ function emptyRow(u: RawUser): WorkloadRow {
     name: u.name,
     open: 0,
     highLoad: false,
+    away: null,
+    awaySoon: null,
     byStatus: { NOT_YET_STARTED: 0, IN_PROGRESS: 0, ON_HOLD: 0, REOPENED: 0 },
     ticketIds: [],
   }
@@ -420,6 +429,10 @@ export async function getDailyOpsData(now: Date = new Date(), opts: { ownerId?: 
     }),
   ])
   const raw = tickets as RawReminderTicket[]
+  const engineerIds = engineers.map(e => e.id)
+  const [awayNow, awayNext] = engineerIds.length ? await Promise.all([awayToday(engineerIds, now), awaySoon(engineerIds, undefined, now)]) : [new Map(), new Map()]
+  const away = new Map([...awayNow].map(([id, p]) => [id, awayLabel(p)]))
+  const soon = new Map([...awayNext].map(([id, p]) => [id, upcomingLabel(p)]))
   const sections = {
     notStarted: shapeNotStarted(raw, now),
     aging: shapeAging(raw, now, settings.agingEdgeLow, settings.agingEdgeHigh),
@@ -432,7 +445,7 @@ export async function getDailyOpsData(now: Date = new Date(), opts: { ownerId?: 
     settings,
     queue: buildQueue(raw, sections, now),
     ...sections,
-    workload: shapeWorkload(engineers, opts.ownerId ? [] : raw),
+    workload: shapeWorkload(engineers, opts.ownerId ? [] : raw, away, soon),
     onHold: shapeOnHold(raw, now),
     closing: shapeClosing(solved as RawSolvedTicket[], now, settings.reopenWindowDays),
   }

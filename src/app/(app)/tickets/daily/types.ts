@@ -30,11 +30,15 @@ export interface WorkloadRow {
   name: string
   open: number
   highLoad: boolean
+  /** Why the engineer can't take tickets today ("On leave until 3 Jan 2027"), or null when available. */
+  away: string | null
+  /** Leave or project work starting within the next days ("On leave from 24 Dec 2026"), or null. Not set while away. */
+  awaySoon: string | null
   byStatus: Record<OpenStatus, number>
   ticketIds: string[]
 }
 
-/** Who has room: rows sorted fewest open first; `highLoad` = open above `highLoadAbove` (team average × 1.5). */
+/** Who has room: available engineers fewest open first, then those away; `highLoad` = open above `highLoadAbove` (team average × 1.5). */
 export interface WorkloadSection {
   /** Open desc, then name. */
   rows: WorkloadRow[]

@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { withAway } from '@/lib/availability.server'
 
 /**
  * Everything the "new ticket" form needs: choices for its fields and the defaults for the signed-in
@@ -10,7 +11,8 @@ export interface TicketFormOptions {
   defaultTicketNumber: string
   /** The signed-in user: default engineer of a new ticket. */
   engineerId: string
-  engineers: { id: string; name: string; engineerPrefix: number | null }[]
+  /** `away`: why the engineer can't be assigned today (leave, project), or null. */
+  engineers: { id: string; name: string; engineerPrefix: number | null; away: string | null }[]
   partners: string[]
   popZones: string[]
   issueTopics: string[]
@@ -46,7 +48,7 @@ export async function getTicketFormOptions(userId: string): Promise<TicketFormOp
   return {
     defaultTicketNumber: await nextTicketNumber(me?.engineerPrefix),
     engineerId: userId,
-    engineers,
+    engineers: await withAway(engineers, userId),
     partners: partners.map(p => p.name),
     popZones: popZones.map(p => p.name),
     issueTopics: issueTopics.map(t => t.name),

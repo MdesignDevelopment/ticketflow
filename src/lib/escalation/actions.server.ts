@@ -1,6 +1,8 @@
 // Writes shared by the request routes: approving (the only way a ticket reaches L2), withdrawing and deciding.
 import type { EscalationReason, EscalationVerdict, Prisma } from '@prisma/client'
 import { idsForHistory } from '@/lib/co-engineers'
+import { jiraUrl } from '@/lib/jira-link'
+import { descriptionWithJira } from './decision'
 import { ACTION_STATE, type Action } from './routing'
 import { outcomeAction } from './outcome'
 
@@ -10,36 +12,50 @@ type Tx = Prisma.TransactionClient
 export class EscalationConflict extends Error {}
 
 const TICKET_CHANGED = "The ticket changed: it's solved or archived."
+const DESCRIPTION_CHANGED = 'The ticket description changed while this was being sent. Check it and try again.'
 
 /**
- * Moves the ticket to L2 with the request's reason and marks the request APPROVED. Writes status directly: the
- * request was validated when it was made (Jira link, reason, evidence), so PATCH's checks are not re-run. The ticket
- * moves only while it is still open at L1 and not archived; otherwise it throws EscalationConflict.
- * History rows match PATCH: one per changed field, written by `actorId`.
+ * Moves the ticket to L2 with the request's reason and marks the request APPROVED. Writes status directly, so PATCH's
+ * checks are not re-run: the reason and evidence were validated when the request was made, and the Jira link is
+ * required at approval (the reviewer's decision, the fast lane or an admin's self-approval, see approvalJira).
+ * `addJiraLink` is a link sent with the approval: the description is made to lead with it (see descriptionWithJira),
+ * guarded against a concurrent edit of the description. The ticket moves only while it is still open at L1, not
+ * archived, and its description has a Jira link; otherwise it throws EscalationConflict. History rows match PATCH: one
+ * per changed field, written by `actorId`.
  */
 export async function approveRequest(
   tx: Tx,
   request: { id: string; ticketId: string; reason: EscalationReason },
   actorId: string | null,
+  addJiraLink: string | null = null,
 ): Promise<void> {
   const now = new Date()
   const ticket = await tx.ticket.findUniqueOrThrow({
     where: { id: request.ticketId },
-    select: { status: true, escalationReason: true },
+    select: { status: true, escalationReason: true, description: true },
   })
+  const description = addJiraLink ? descriptionWithJira(ticket.description, addJiraLink) : ticket.description
+  const newDescription = description !== ticket.description
+  if (!jiraUrl(description)) throw new EscalationConflict(DESCRIPTION_CHANGED)
   const { count } = await tx.ticket.updateMany({
-    where: { id: request.ticketId, archivedAt: null, status: { notIn: ['DONE', 'DONE_BY_L2', 'ESCALATED_TO_L2'] } },
+    where: {
+      id: request.ticketId, archivedAt: null, status: { notIn: ['DONE', 'DONE_BY_L2', 'ESCALATED_TO_L2'] },
+      // A description edited meanwhile is not overwritten.
+      ...(newDescription ? { description: ticket.description } : {}),
+    },
     data: {
       status: 'ESCALATED_TO_L2',
       escalationReason: request.reason,
+      ...(newDescription ? { description } : {}),
       // Same as PATCH on any status change: on-hold details only belong to ON_HOLD.
       onHoldAt: null, onHoldReason: null, lastReminderAt: null,
     },
   })
-  if (count === 0) throw new EscalationConflict(TICKET_CHANGED)
+  if (count === 0) throw new EscalationConflict(newDescription ? DESCRIPTION_CHANGED : TICKET_CHANGED)
   const history = [
-    { field: 'status', oldValue: ticket.status as string | null, newValue: 'ESCALATED_TO_L2' },
-    { field: 'escalationReason', oldValue: ticket.escalationReason as string | null, newValue: request.reason as string },
+    { field: 'status', oldValue: ticket.status as string | null, newValue: 'ESCALATED_TO_L2' as string | null },
+    { field: 'escalationReason', oldValue: ticket.escalationReason as string | null, newValue: request.reason as string | null },
+    { field: 'description', oldValue: ticket.description, newValue: description },
   ].filter(h => h.oldValue !== h.newValue)
   if (history.length > 0) {
     await tx.ticketHistory.createMany({
@@ -99,7 +115,11 @@ async function addCoEngineer(tx: Tx, ticketId: string, userId: string, actorId: 
 export async function decideRequest(
   tx: Tx,
   request: { id: string; ticketId: string; reason: EscalationReason },
-  d: { action: Action; verdict: EscalationVerdict; note: string; assigneeId: string | null; solutionId: string | null },
+  d: {
+    action: Action; verdict: EscalationVerdict; note: string; assigneeId: string | null; solutionId: string | null
+    /** APPROVE: the Jira link to add to the description, if it is not there yet. */
+    addJiraLink?: string | null
+  },
   actorId: string,
 ): Promise<void> {
   const now = new Date()
@@ -120,7 +140,7 @@ export async function decideRequest(
     data: { requestId: request.id, verdict: d.verdict, source: 'REVIEWER', weight: 1, byId: actorId, note: d.note, createdAt: now },
   })
   if (d.action === 'APPROVE') {
-    await approveRequest(tx, request, actorId)
+    await approveRequest(tx, request, actorId, d.addJiraLink ?? null)
   } else if (d.action === 'ASSIGN') {
     if (!(await addCoEngineer(tx, request.ticketId, d.assigneeId!, actorId, now))) {
       throw new EscalationConflict('This engineer already works on the ticket.')

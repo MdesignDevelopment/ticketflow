@@ -20,6 +20,7 @@ import { CHOOSABLE_STATUS_OPTIONS, URGENCY_OPTIONS } from '@/components/ui/Ticke
 import { ESCALATION_REASON_OPTIONS } from '@/lib/escalation-reasons'
 import { formatWeekdayDayMonth } from '@/lib/business-days'
 import { ON_HOLD_REASON, ON_HOLD_REASON_OPTIONS, isOnHoldReason } from '@/lib/on-hold-reasons'
+import { engineerOption } from '@/lib/availability'
 
 type TicketData = {
   id: string
@@ -52,7 +53,8 @@ type TicketData = {
 type Props = {
   ticket: TicketData
   documentations: { id: string; title: string; section: string | null }[]
-  engineers: { id: string; name: string }[]
+  /** `away`: on leave or on a project today, so not assignable (unless already on the ticket). */
+  engineers: { id: string; name: string; away?: string | null }[]
   popZones: string[]
   issueTopics: string[]
   solutionTopics: string[]
@@ -62,7 +64,7 @@ type Props = {
   /** Admin or the ticket's owner: may change the co-engineers. */
   canManageCoEngineers: boolean
   /** Active engineers and admins who can be co-engineers. */
-  coEngineerOptions: { id: string; name: string }[]
+  coEngineerOptions: { id: string; name: string; away?: string | null }[]
 }
 
 /** The data the edit dialog needs, without its open/close wiring (see TicketEditProvider). */
@@ -231,14 +233,14 @@ export default function TicketEditForm({ ticket, documentations, engineers, popZ
   const statusOptions = CHOOSABLE_STATUS_OPTIONS(ticket.status).filter(o => o.value !== 'REOPENED' || canReopenNow || ticket.status === 'REOPENED')
   const reopenHint = reopenUntil ? `Can be reopened until ${formatWeekdayDayMonth(new Date(reopenUntil))}` : undefined
 
-  const engineerOpts = engineers.map(eng => ({ value: eng.id, label: eng.name }))
+  const engineerOpts = engineers.map(eng => engineerOption(eng, [ticket.engineerId]))
   // Current co-engineers stay listed even if their account was deactivated since; the owner is left out.
   const coEngineerOpts = [
     ...coEngineerOptions,
     ...ticket.coEngineers.filter(c => !coEngineerOptions.some(o => o.id === c.id)),
   ]
     .filter(u => u.id !== form.engineerId)
-    .map(u => ({ value: u.id, label: u.name }))
+    .map(u => engineerOption(u, ticket.coEngineers.map(c => c.id)))
   const documentationOpts = documentations.map(d => ({
     value: d.id,
     label: d.title,

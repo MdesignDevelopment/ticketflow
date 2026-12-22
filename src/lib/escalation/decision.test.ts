@@ -1,10 +1,14 @@
 import { describe, it, expect } from 'vitest'
+import { jiraUrl } from '@/lib/jira-link'
 import {
+  APPROVE_JIRA_ERROR,
   adminVerdictError,
+  approvalJira,
   assigneeError,
   contestError,
   contestRecipients,
   contestableRequest,
+  descriptionWithJira,
   parseContestBody,
   parseDecisionBody,
   parseVerdictBody,
@@ -17,7 +21,7 @@ describe('parseDecisionBody', () => {
 
   it('accepts a valid body and trims the note', () => {
     expect(parseDecisionBody({ ...ok, note: '  Check the logs first.  ' })).toEqual({
-      ok: true, action: 'SEND_BACK', verdict: 'NOT_VALID', note: 'Check the logs first.', assigneeId: null, solutionId: null,
+      ok: true, action: 'SEND_BACK', verdict: 'NOT_VALID', note: 'Check the logs first.', assigneeId: null, solutionId: null, jiraLink: null,
     })
   })
   it('rejects an unknown action or verdict', () => {
@@ -48,6 +52,74 @@ describe('parseDecisionBody', () => {
     expect(parseDecisionBody({ ...ok, action: 'SEND_BACK', verdict: 'NOT_VALID', solutionId: 's1' })).toMatchObject({ solutionId: 's1' })
     expect(parseDecisionBody({ ...ok, action: 'APPROVE', verdict: 'VALID', solutionId: 's1' })).toMatchObject({ solutionId: null })
     expect(parseDecisionBody({ ...ok, action: 'ASSIGN', verdict: 'NOT_VALID', assigneeId: 'u1', solutionId: 's1' })).toMatchObject({ solutionId: null })
+  })
+})
+
+describe('parseDecisionBody: Jira link', () => {
+  const approve = { action: 'APPROVE', verdict: 'VALID', note: 'Needs L2 rights.' }
+  it('keeps the Jira link, trimmed, only for APPROVE', () => {
+    expect(parseDecisionBody({ ...approve, jiraLink: '  https://acme.atlassian.net/browse/L2-1 ' }))
+      .toMatchObject({ ok: true, jiraLink: 'https://acme.atlassian.net/browse/L2-1' })
+    expect(parseDecisionBody({ ...approve })).toMatchObject({ ok: true, jiraLink: null })
+    expect(parseDecisionBody({ ...approve, jiraLink: 42 })).toMatchObject({ ok: true, jiraLink: null })
+    expect(parseDecisionBody({ action: 'SEND_BACK', verdict: 'NOT_VALID', note: 'Check the logs first.', jiraLink: 'https://a.atlassian.net/x' }))
+      .toMatchObject({ ok: true, jiraLink: null })
+  })
+})
+
+describe('approvalJira', () => {
+  const link = 'https://acme.atlassian.net/browse/L2-1'
+  it('uses the link sent and adds it when the description lacks it', () => {
+    expect(approvalJira(link, 'Printer broken')).toEqual({ link, addToDescription: true })
+    expect(approvalJira(` see ${link}. `, null)).toEqual({ link, addToDescription: true })
+  })
+  it('does not add a link the description already holds', () => {
+    expect(approvalJira(link, `Broken. Jira: ${link}`)).toEqual({ link, addToDescription: false })
+  })
+  it('falls back to the link in the description', () => {
+    expect(approvalJira(null, `Jira: ${link}`)).toEqual({ link, addToDescription: false })
+    expect(approvalJira('not a link', `Jira: ${link}`)).toEqual({ link, addToDescription: false })
+  })
+  it('is null when neither has a Jira link', () => {
+    expect(approvalJira(null, 'Printer broken')).toBeNull()
+    expect(approvalJira('https://example.com/x', null)).toBeNull()
+    expect(approvalJira('', '')).toBeNull()
+  })
+  it('compares exact URLs: X-1 is not present when only X-12 is', () => {
+    expect(approvalJira(link, `Jira: ${link}2`)).toEqual({ link, addToDescription: true })
+  })
+  it('a link that is not the first Jira link in the description is added', () => {
+    const old = 'https://acme.atlassian.net/browse/L2-9'
+    expect(approvalJira(link, `Jira: ${old}`)).toEqual({ link, addToDescription: true })
+    expect(approvalJira(link, `Jira: ${old} and ${link}`)).toEqual({ link, addToDescription: true })
+  })
+  it('has the approval error copy', () => {
+    expect(APPROVE_JIRA_ERROR).toBe('Add the Jira ticket link (atlassian.net) to approve L2.')
+  })
+})
+
+describe('descriptionWithJira', () => {
+  const link = 'https://acme.atlassian.net/browse/L2-1'
+  it('puts the link on its own line after the description', () => {
+    expect(descriptionWithJira('Printer broken', link)).toBe(`Printer broken\n\nJira: ${link}`)
+    expect(descriptionWithJira('Printer broken\n\n', link)).toBe(`Printer broken\n\nJira: ${link}`)
+  })
+  it('leaves the description alone when the link is already its first Jira link', () => {
+    expect(descriptionWithJira(`Broken. Jira: ${link}.`, link)).toBe(`Broken. Jira: ${link}.`)
+  })
+  it('replaces the first Jira link in place, so jiraUrl returns the new one', () => {
+    const old = 'https://acme.atlassian.net/browse/L2-9'
+    const out = descriptionWithJira(`Broken. Jira: ${old}. Also ${link}`, link)
+    expect(out).toBe(`Broken. Jira: ${link}. Also ${link}`)
+    expect(jiraUrl(out)).toBe(link)
+  })
+  it('does not take a longer look-alike for the link', () => {
+    const out = descriptionWithJira(`Broken ${link}2`, link)
+    expect(jiraUrl(out)).toBe(link)
+  })
+  it('is just the link when the description is empty', () => {
+    expect(descriptionWithJira(null, link)).toBe(link)
+    expect(descriptionWithJira('  ', link)).toBe(link)
   })
 })
 

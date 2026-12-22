@@ -135,7 +135,7 @@ const todayYmd = () =>new Date().toISOString().split('T')[0]
 
 /* --------------------------------------------------------------- cells */
 
-export function EngineerCell({ row, engineers }: { row: TicketRow; engineers: { id: string; name: string }[] }) {
+export function EngineerCell({ row, engineers }: { row: TicketRow; engineers: { id: string; name: string; away?: string | null }[] }) {
   const { value, save, saving } = useInlineSave<string>({
     ticketId: row.id,
     ticketNumber: row.ticketNumber,
@@ -160,6 +160,9 @@ export function EngineerCell({ row, engineers }: { row: TicketRow; engineers: { 
             id: e.id,
             type: 'radio' as const,
             label: e.name,
+            // Away today (leave, project): not assignable, unless already the owner.
+            description: e.away ?? undefined,
+            disabled: (!!e.away && e.id !== row.engineerId) || undefined,
             checked: e.id === value,
             onSelect: () => { setOpen(false); save(e.id) },
           }))}

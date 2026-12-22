@@ -5,6 +5,7 @@ import { auth } from '@/lib/auth'
 import { isOnHoldReason } from '@/lib/on-hold-reasons'
 import { isEscalationReason } from '@/lib/escalation-reasons'
 import { GATE_MESSAGE, isDirectEscalation } from '@/lib/escalation/gate'
+import { assignmentBlock } from '@/lib/availability.server'
 
 export async function GET(req: NextRequest) {
   const session = await auth()
@@ -131,6 +132,10 @@ export async function POST(req: NextRequest) {
   if (status === 'ESCALATED_TO_L2' && !description?.includes('atlassian.net')) {
     return NextResponse.json({ error: 'A Jira ticket link (atlassian.net) is required in the description when escalating to L2.' }, { status: 400 })
   }
+
+  // Nobody can be given a ticket on days they're away (leave or project work); they may still log one for themselves.
+  const away = await assignmentBlock([engineerId], (session.user as { id?: string }).id)
+  if (away) return NextResponse.json({ error: away }, { status: 400 })
 
   const docIdList: string[] = documentationIds
     ? String(documentationIds).split(',').map((s: string) => s.trim()).filter(Boolean)

@@ -60,7 +60,8 @@ export default function TicketsTable({
 }: {
   rows: TicketRow[]
   issueTopics: string[]
-  engineers: { id: string; name: string }[]
+  /** `away`: on leave or on a project today, so not assignable. */
+  engineers: { id: string; name: string; away: string | null }[]
   partners: string[]
   popZones: string[]
   /** The current URL query params (string values only). */

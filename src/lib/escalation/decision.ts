@@ -1,5 +1,6 @@
 /** Pure rules for deciding, giving an admin verdict on, contesting and settling an escalation request (no Prisma). */
 import type { EscalationVerdict } from '@prisma/client'
+import { jiraUrl } from '@/lib/jira-link'
 import { ALLOWED_VERDICTS, canContest, type Action } from './routing'
 
 export const DECISION_NOTE_MIN = 5
@@ -17,7 +18,11 @@ type Fail = { ok: false; error: string }
 
 export type ParsedDecision =
   | Fail
-  | { ok: true; action: Action; verdict: EscalationVerdict; note: string; assigneeId: string | null; solutionId: string | null }
+  | {
+      ok: true; action: Action; verdict: EscalationVerdict; note: string; assigneeId: string | null; solutionId: string | null
+      /** APPROVE only: the Jira link the reviewer sent, as typed (checked by approvalJira). */
+      jiraLink: string | null
+    }
 
 export function parseDecisionBody(body: unknown): ParsedDecision {
   const b = asObject(body)
@@ -32,7 +37,38 @@ export function parseDecisionBody(body: unknown): ParsedDecision {
   if (b.action === 'ASSIGN' && !assigneeId) return { ok: false, error: 'Choose an engineer to assign.' }
   // A Library solution: the one the reviewer used (Solve), or one to try first (Send back).
   const solutionId = b.action === 'SOLVE' || b.action === 'SEND_BACK' ? text(b.solutionId) || null : null
-  return { ok: true, action: b.action, verdict: b.verdict, note, assigneeId, solutionId }
+  const jiraLink = b.action === 'APPROVE' ? text(b.jiraLink) || null : null
+  return { ok: true, action: b.action, verdict: b.verdict, note, assigneeId, solutionId, jiraLink }
+}
+
+export const APPROVE_JIRA_ERROR = 'Add the Jira ticket link (atlassian.net) to approve L2.'
+
+/**
+ * The Jira link an approval to L2 uses: the one sent with it, else the one already in the ticket description.
+ * `addToDescription` when the sent link is not exactly the description's first Jira link (the one jiraUrl and the L2
+ * views read). Null when neither has a Jira link.
+ */
+export function approvalJira(
+  sent: string | null | undefined,
+  description: string | null | undefined,
+): { link: string; addToDescription: boolean } | null {
+  const fromSent = jiraUrl(sent)
+  if (fromSent) return { link: fromSent, addToDescription: jiraUrl(description) !== fromSent }
+  const inDescription = jiraUrl(description)
+  return inDescription ? { link: inDescription, addToDescription: false } : null
+}
+
+/**
+ * The description whose first Jira link (jiraUrl) is `link`: unchanged when it already is; else the first Jira link is
+ * replaced in place; else the link goes on its own line at the end (just the link when the description is empty).
+ */
+export function descriptionWithJira(description: string | null | undefined, link: string): string {
+  const current = description ?? ''
+  const first = jiraUrl(current)
+  if (first === link) return current
+  if (first) return current.replace(first, link)
+  const before = current.trimEnd()
+  return before ? `${before}\n\nJira: ${link}` : link
 }
 
 /**

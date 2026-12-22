@@ -10,6 +10,7 @@ import { getDashboardSettings } from '@/lib/dashboard-settings.server'
 import { formatWeekdayDayMonth } from '@/lib/business-days'
 import { notifyAssignments, clearUnreadFor } from '@/lib/notifications.server'
 import { canManageCoEngineers, idsForHistory, isSolvedStatus, parseCoEngineerIds } from '@/lib/co-engineers'
+import { assignmentBlock } from '@/lib/availability.server'
 
 type Params = { params: Promise<{ id: string }> }
 
@@ -186,6 +187,9 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     // Someone made owner is no longer a co-engineer.
     after = after.filter(i => i !== owner)
     const added = after.filter(i => !before.includes(i))
+    // Nobody can be made owner or co-engineer on days they're away; existing tickets keep their people.
+    const away = await assignmentBlock([...(ownerChange ? [owner] : []), ...added], user.id)
+    if (away) return NextResponse.json({ error: away }, { status: 400 })
     if (added.length > 0 || after.length !== before.length) {
       data.coEngineers = { set: after.map(userId => ({ id: userId })) }
       coChange = { before, after }

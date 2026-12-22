@@ -7,6 +7,7 @@ import AppLink from '@/components/ui/AppLink'
 import { ESCALATION_REASON_OPTIONS, isEscalationReason, type EscalationReason } from '@/lib/escalation-reasons'
 import { JUSTIFICATION_MIN_LENGTH, evidenceErrors, type Evidence } from '@/lib/escalation/evidence'
 import { OVERRIDE_MIN_LENGTH } from '@/lib/escalation/request'
+import { jiraUrl } from '@/lib/jira-link'
 import { missingPartLines } from './escalation-view'
 
 /** What "Request L2" needs. Null when the viewer can't request L2 on this ticket. */
@@ -17,6 +18,11 @@ export interface RequestL2Data {
   sentBack: boolean
   /** A Solution linked to another ticket that shares a topic with this one. */
   solution: { id: string; title: string } | null
+  /**
+   * Admins only, when the description has no Jira link: an admin's request approves itself when nobody else may
+   * review it, and that needs the Jira link.
+   */
+  askJira: boolean
 }
 
 type TextKey = Exclude<keyof Evidence, 'solutionLookedAt'>
@@ -57,6 +63,7 @@ export default function EscalationRequestDialog({
   const [lookedAt, setLookedAt] = useState(false)
   const [whatChanged, setWhatChanged] = useState('')
   const [override, setOverride] = useState('')
+  const [jira, setJira] = useState('')
   const [rework, setRework] = useState<Rework | null>(null)
   const [checked, setChecked] = useState(false)
   const [serverErrors, setServerErrors] = useState<Partial<Record<keyof Evidence, string>>>({})
@@ -76,6 +83,9 @@ export default function EscalationRequestDialog({
   // In a Rework answer the note is optional: without it the request is scored again as it now stands.
   const overrideShort = !!rework && override.trim() !== '' && override.trim().length < OVERRIDE_MIN_LENGTH
   const overrideError = checked && overrideShort ? `Write at least ${OVERRIDE_MIN_LENGTH} characters.` : undefined
+  // Optional, but when given it must be a Jira (atlassian.net) link, as the server reads it.
+  const jiraBad = data.askJira && jira.trim() !== '' && !jiraUrl(jira)
+  const jiraError = checked && jiraBad ? 'Paste a Jira ticket link (atlassian.net).' : undefined
 
   function setField(key: TextKey, value: string) {
     setText(t => ({ ...t, [key]: value }))
@@ -83,7 +93,7 @@ export default function EscalationRequestDialog({
   }
 
   function reset() {
-    setReason(''); setText({}); setLookedAt(false); setWhatChanged(''); setOverride('')
+    setReason(''); setText({}); setLookedAt(false); setWhatChanged(''); setOverride(''); setJira('')
     setRework(null); setChecked(false); setServerErrors({}); setError(null)
   }
 
@@ -99,7 +109,7 @@ export default function EscalationRequestDialog({
     if (!validReason) return
     if (Object.keys(evidenceErrors(validReason, evidence)).length > 0) return
     if (data.sentBack && !whatChanged.trim()) return
-    if (overrideShort) return
+    if (overrideShort || jiraBad) return
 
     setSaving(true)
     try {
@@ -111,6 +121,7 @@ export default function EscalationRequestDialog({
           evidence,
           ...(data.sentBack ? { whatChanged: whatChanged.trim() } : {}),
           ...(rework && override.trim() ? { override: override.trim() } : {}),
+          ...(data.askJira && jira.trim() ? { jiraLink: jira.trim() } : {}),
         }),
       })
       const d = await res.json().catch(() => ({}))
@@ -221,6 +232,19 @@ export default function EscalationRequestDialog({
             rows={3}
             error={whatChangedError}
             required
+          />
+        )}
+
+        {data.askJira && (
+          <TextField
+            label="Jira ticket link (optional)"
+            type="url"
+            inputMode="url"
+            value={jira}
+            onChange={e => setJira(e.target.value)}
+            placeholder="https://…atlassian.net/browse/…"
+            hint="Needed when nobody else can review this request: it is then approved straight away."
+            error={jiraError}
           />
         )}
 

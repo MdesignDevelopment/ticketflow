@@ -19,6 +19,7 @@ import ArchiveTable from './archive/ArchiveTable'
 import { getArchiveData } from './archive/getArchiveData'
 import DailyOpsTab from './daily/DailyOpsTab'
 import { getDailyOpsData } from './daily/getDailyOpsData'
+import { withAway } from '@/lib/availability.server'
 
 /** 'a,b' -> ['a','b'] (a multi-value filter param). */
 const list = (v?: string) => (v ?? '').split(',').map(s => s.trim()).filter(Boolean)
@@ -329,7 +330,7 @@ export default async function TicketsPage({
         <TicketsTable
           rows={rows}
           issueTopics={issueTopics.map(i => i.name)}
-          engineers={assignableUsers}
+          engineers={await withAway(assignableUsers, engineerId)}
           partners={partnerList.map(p => p.name)}
           popZones={popZoneList.map(z => z.name)}
           clearHref={isFiltered ? clearHref : undefined}

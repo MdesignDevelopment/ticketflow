@@ -151,6 +151,8 @@ model User {
   escalationContestsResolved EscalationRequest[]      @relation("EscalationContestResolver")
   /// Verdict entries this user gave.
   escalationVerdictsGiven    EscalationVerdictEntry[] @relation("EscalationVerdictBy")
+  /// Periods this user is away (leave, project work) and gets no tickets assigned.
+  unavailability             Unavailability[]
 }
 
 model Ticket {
@@ -567,4 +569,23 @@ model EscalationVerdictEntry {
   createdAt DateTime          @default(now())
 
   @@index([requestId, createdAt])
+}
+
+enum UnavailabilityKind {
+  LEAVE
+  PROJECT
+}
+
+/// A period an engineer is away and can't be assigned tickets: from startDate to endDate, both days included (Brussels days).
+model Unavailability {
+  id        String             @id @default(cuid())
+  userId    String
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      UnavailabilityKind
+  startDate DateTime           @db.Date
+  endDate   DateTime           @db.Date
+  note      String?
+  createdAt DateTime           @default(now())
+
+  @@index([userId, endDate])
 }

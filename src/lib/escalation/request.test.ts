@@ -8,6 +8,7 @@ import {
   escalationSettingsSnap,
   l1SinceOf,
   needsWhatChanged,
+  SELF_APPROVE_JIRA_ERROR,
   parseRequestBody,
   pickEvidence,
   selfApproves,
@@ -42,11 +43,17 @@ describe('parseRequestBody', () => {
       evidence: { tried: 'x' },
       whatChanged: 'more logs',
       override: null,
+      jiraLink: null,
     })
   })
   it('ignores non-string whatChanged and override', () => {
     const r = parseRequestBody({ reason: 'OTHER', evidence: {}, whatChanged: 5, override: {} })
     expect(r).toMatchObject({ ok: true, whatChanged: null, override: null })
+  })
+  it('keeps an optional Jira link, trimmed', () => {
+    expect(parseRequestBody({ reason: 'OTHER', evidence: {}, jiraLink: ' https://a.atlassian.net/browse/X-1 ' }))
+      .toMatchObject({ ok: true, jiraLink: 'https://a.atlassian.net/browse/X-1' })
+    expect(SELF_APPROVE_JIRA_ERROR).toBe('Add the Jira ticket link: nobody else can review this request, so it is approved straight away.')
   })
 })
 
@@ -149,21 +156,25 @@ describe('needsWhatChanged', () => {
 describe('chooseRoute', () => {
   const long = 'x'.repeat(OVERRIDE_MIN_LENGTH)
   it('phase 1 always reviews and ignores an override', () => {
-    expect(chooseRoute(false, 'REWORK', null)).toEqual({ kind: 'route', route: 'REVIEW', overrideNote: null })
-    expect(chooseRoute(false, 'FAST_LANE', long)).toEqual({ kind: 'route', route: 'REVIEW', overrideNote: null })
+    expect(chooseRoute(false, 'REWORK', null, true)).toEqual({ kind: 'route', route: 'REVIEW', overrideNote: null })
+    expect(chooseRoute(false, 'FAST_LANE', long, true)).toEqual({ kind: 'route', route: 'REVIEW', overrideNote: null })
   })
   it('phase 2 takes the suggestion', () => {
-    expect(chooseRoute(true, 'FAST_LANE', null)).toEqual({ kind: 'route', route: 'FAST_LANE', overrideNote: null })
-    expect(chooseRoute(true, 'REVIEW', null)).toEqual({ kind: 'route', route: 'REVIEW', overrideNote: null })
+    expect(chooseRoute(true, 'FAST_LANE', null, true)).toEqual({ kind: 'route', route: 'FAST_LANE', overrideNote: null })
+    expect(chooseRoute(true, 'REVIEW', null, true)).toEqual({ kind: 'route', route: 'REVIEW', overrideNote: null })
+  })
+  it('phase 2 fast lane without a Jira link in the description goes to review', () => {
+    expect(chooseRoute(true, 'FAST_LANE', null, false)).toEqual({ kind: 'route', route: 'REVIEW', overrideNote: null })
+    expect(chooseRoute(true, 'REVIEW', null, false)).toEqual({ kind: 'route', route: 'REVIEW', overrideNote: null })
   })
   it('phase 2 rework without an override asks for rework', () => {
-    expect(chooseRoute(true, 'REWORK', null)).toEqual({ kind: 'rework' })
+    expect(chooseRoute(true, 'REWORK', null, true)).toEqual({ kind: 'rework' })
   })
   it('phase 2 rework with a short override is refused', () => {
-    expect(chooseRoute(true, 'REWORK', 'x'.repeat(OVERRIDE_MIN_LENGTH - 1))).toEqual({ kind: 'shortOverride' })
+    expect(chooseRoute(true, 'REWORK', 'x'.repeat(OVERRIDE_MIN_LENGTH - 1), true)).toEqual({ kind: 'shortOverride' })
   })
   it('phase 2 rework with an override goes to review and keeps the note', () => {
-    expect(chooseRoute(true, 'REWORK', long)).toEqual({ kind: 'route', route: 'REVIEW', overrideNote: long })
+    expect(chooseRoute(true, 'REWORK', long, true)).toEqual({ kind: 'route', route: 'REVIEW', overrideNote: long })
   })
 })
 
