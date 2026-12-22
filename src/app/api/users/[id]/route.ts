@@ -25,6 +25,13 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     if (typeof body.canReviewEscalations !== 'boolean') {
       return NextResponse.json({ error: 'canReviewEscalations must be a boolean' }, { status: 400 })
     }
+    if (body.canReviewEscalations) {
+      const target = await prisma.user.findUnique({ where: { id }, select: { role: true } })
+      const role = 'role' in body ? body.role : target?.role
+      if (target && role !== 'ENGINEER') {
+        return NextResponse.json({ error: 'Only engineers can review L2 requests.' }, { status: 400 })
+      }
+    }
     data.canReviewEscalations = body.canReviewEscalations
   }
   if ('engineerPrefix' in body) {

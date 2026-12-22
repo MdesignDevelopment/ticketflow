@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canDecide, escalationBellItem, evidenceLines, formatBusinessHours, mergeL2BellEntries, sortQueue, verdictOptions } from './review-view'
+import { canDecide, canReview, escalationBellItem, evidenceLines, formatBusinessHours, mergeL2BellEntries, sortQueue, verdictOptions } from './review-view'
 
 describe('sortQueue', () => {
   it('puts urgent requests first, then the oldest first', () => {
@@ -101,5 +101,18 @@ describe('mergeL2BellEntries', () => {
   it('a read overdue key keeps the wording but is not marked again', () => {
     expect(mergeL2BellEntries([{ id: 'n1', ticketId: 't1' }], pendingOn, [{ requestId: 'r1', key: 'l2req:r1:1', read: true }]))
       .toEqual([{ requestId: 'r1', ids: ['n1'], keys: [], overdue: true }])
+  })
+})
+
+describe('canReview', () => {
+  it('lets active admins review, and active engineers only with the flag', () => {
+    expect(canReview({ role: 'ADMIN', active: true, canReviewEscalations: false })).toBe(true)
+    expect(canReview({ role: 'ENGINEER', active: true, canReviewEscalations: true })).toBe(true)
+    expect(canReview({ role: 'ENGINEER', active: true, canReviewEscalations: false })).toBe(false)
+  })
+  it('never lets external users or inactive users review', () => {
+    expect(canReview({ role: 'EXTERN', active: true, canReviewEscalations: true })).toBe(false)
+    expect(canReview({ role: 'EXTERN_PLUS', active: true, canReviewEscalations: true })).toBe(false)
+    expect(canReview({ role: 'ADMIN', active: false, canReviewEscalations: false })).toBe(false)
   })
 })

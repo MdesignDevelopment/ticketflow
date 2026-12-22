@@ -147,7 +147,7 @@ export default function UserActions({ userId, userName, isActive, user }: Props)
         disabled={isToggling}
         items={[
           { id: 'edit', label: 'Edit user', icon: 'pencil', onSelect: openEdit },
-          ...(user.role === 'ADMIN'
+          ...(user.role !== 'ENGINEER'
             ? []
             : [{
                 id: 'review-l2',

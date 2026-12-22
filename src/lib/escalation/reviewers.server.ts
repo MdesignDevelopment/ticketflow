@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma'
+import { canReview } from './review-view'
 
 /**
  * Who may decide a request on this ticket: active admins and users allowed to review escalations, minus the
@@ -10,7 +11,7 @@ export async function eligibleReviewerIds(
 ): Promise<string[]> {
   const excluded = [...new Set([requesterId, ticket.engineerId, ...ticket.coEngineerIds])]
   const users = await prisma.user.findMany({
-    where: { active: true, id: { notIn: excluded }, OR: [{ role: 'ADMIN' }, { canReviewEscalations: true }] },
+    where: { active: true, id: { notIn: excluded }, OR: [{ role: 'ADMIN' }, { role: 'ENGINEER', canReviewEscalations: true }] },
     select: { id: true },
   })
   return users.map(u => u.id)
@@ -20,7 +21,7 @@ export async function eligibleReviewerIds(
 export async function reviewerOf(userId: string | null | undefined): Promise<{ id: string; isAdmin: boolean } | null> {
   if (!userId) return null
   const u = await prisma.user.findUnique({ where: { id: userId }, select: { active: true, role: true, canReviewEscalations: true } })
-  if (!u?.active || !(u.role === 'ADMIN' || u.canReviewEscalations)) return null
+  if (!u || !canReview(u)) return null
   return { id: userId, isAdmin: u.role === 'ADMIN' }
 }
 

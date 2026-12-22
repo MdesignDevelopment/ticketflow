@@ -42,7 +42,7 @@ const columns: Array<TableColumn<UserRow>> = [
     render: u => (
       <span className="flex items-center gap-2">
         <Badge variant={ROLE_BADGE[u.role] ?? 'neutral'}>{roleLabel(u.role)}</Badge>
-        {u.canReviewEscalations && u.role !== 'ADMIN' && <Badge variant="outline">Reviews L2</Badge>}
+        {u.canReviewEscalations && u.role === 'ENGINEER' && <Badge variant="outline">Reviews L2</Badge>}
       </span>
     ),
   },

@@ -4,6 +4,11 @@ import type { EscalationReason } from '@/lib/escalation-reasons'
 import type { Evidence, EvidencePart } from './evidence'
 import { ALLOWED_VERDICTS, type Action } from './routing'
 
+/** Who may review L2 requests: active admins, and active engineers an admin has allowed. Never external users. */
+export function canReview(u: { role: string; active: boolean; canReviewEscalations: boolean }): boolean {
+  return u.active && (u.role === 'ADMIN' || (u.role === 'ENGINEER' && u.canReviewEscalations))
+}
+
 const time = (d: Date | string) => new Date(d).getTime()
 
 /** Urgent requests first, then the oldest first. Returns a new array. */
